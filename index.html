@@ -1,0 +1,308 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Iuran Sosial RT 11 / RW 04 — Pembukuan 2027</title>
+
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/animejs/dist/bundles/anime.umd.min.js"></script>
+
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['"Plus Jakarta Sans"', 'sans-serif'],
+                        mono: ['"JetBrains Mono"', 'monospace'],
+                    },
+                    colors: {
+                        base: '#303446',
+                        mantle: '#292C3C',
+                        crust: '#232634',
+                        surface0: '#414559',
+                        surface1: '#51576D',
+                        surface2: '#626880',
+                        ink: { DEFAULT: '#C6D0F5', sub: '#A5ADCE', muted: '#838BA7' },
+                        teal: '#81C8BE',
+                        peach: '#EF9F76',
+                        red: '#E78284',
+                        yellow: '#E5C890',
+                    }
+                }
+            }
+        }
+    </script>
+
+    <link rel="stylesheet" href="css/tokens.css">
+    <link rel="stylesheet" href="css/main.css">
+    <link rel="stylesheet" href="css/print.css" media="print">
+
+    <style id="print-page-orientation">
+        @page { size: A4 portrait; margin: 12mm; }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+    <header id="app-header" class="header-glass border-b border-surface1 sticky top-0 z-30 no-print">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4">
+            <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+                <div class="flex flex-col gap-1.5">
+                    <div class="flex items-center gap-2 flex-wrap">
+                        <span class="font-mono text-[11px] font-semibold tracking-wider uppercase px-2.5 py-0.5 rounded-md badge-warga">Pembukuan 2027</span>
+                        <span class="font-mono text-[11px] font-medium px-2.5 py-0.5 rounded-md bg-surface0 text-ink-sub border border-surface1">Catppuccin Frappé</span>
+                        <span class="font-mono text-[11px] font-medium px-2.5 py-0.5 rounded-md bg-surface0 text-teal border border-teal/35">Anime.js v5</span>
+                        <span class="text-[11px] text-ink-muted flex items-center gap-1.5 ml-1">
+                            <span class="w-1.5 h-1.5 rounded-full bg-teal"></span> Tersimpan otomatis
+                        </span>
+                    </div>
+                    <h1 class="text-xl sm:text-2xl font-extrabold tracking-tight text-ink">Iuran Sosial RT 11 / RW 04</h1>
+                </div>
+
+                <div class="flex flex-wrap items-center justify-between lg:justify-end gap-2.5">
+                    <div class="flex items-center gap-2">
+                        <button onclick="openImportModal()" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs sm:text-sm font-medium text-ink bg-surface0 hover:bg-surface1 border border-surface1 hover:border-surface2 transition">
+                            <span>Impor Teks</span>
+                        </button>
+
+                        <div class="relative" id="backup-dropdown-wrapper">
+                            <button onclick="toggleBackupMenu()" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs sm:text-sm font-medium text-ink bg-surface0 hover:bg-surface1 border border-surface1 hover:border-surface2 transition">
+                                <span class="hidden sm:inline">Backup/Restore</span>
+                                <span class="sm:hidden">JSON</span>
+                            </button>
+                            <div id="backup-menu" class="hidden absolute right-0 mt-2 w-52 bg-mantle rounded-xl border border-surface1 shadow-2xl py-1.5 z-40">
+                                <button onclick="handleExportJSON(); closeBackupMenu();" class="w-full text-left px-4 py-2.5 text-xs sm:text-sm text-ink hover:bg-surface0 flex items-center gap-2 transition">
+                                    <span class="font-mono text-teal">↓</span> Ekspor Cadangan (.json)
+                                </button>
+                                <label class="w-full text-left px-4 py-2.5 text-xs sm:text-sm text-ink hover:bg-surface0 flex items-center gap-2 cursor-pointer transition">
+                                    <span class="font-mono text-yellow">↑</span> Impor / Pulihkan (.json)
+                                    <input type="file" id="restore-json-input" accept=".json" class="hidden" onchange="handleImportJSON(event); closeBackupMenu();">
+                                </label>
+                            </div>
+                        </div>
+
+                        <button onclick="requestClearAll()" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs sm:text-sm font-semibold text-red bg-red/10 hover:bg-red/20 border border-red/40 transition">
+                            <span>Kosongkan Semua</span>
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <div class="mt-4 pt-3.5 border-t border-surface1/70 flex items-center justify-between flex-wrap gap-3">
+                <nav class="inline-flex items-center p-1 rounded-xl bg-crust border border-surface1" aria-label="Navigasi Utama">
+                    <button id="tab-manage" onclick="switchTab('manage')" class="px-4 py-2 rounded-lg text-xs sm:text-sm font-bold transition bg-teal text-crust shadow-sm">
+                        1. Atur Rute & Data
+                    </button>
+                    <button id="tab-preview" onclick="switchTab('preview')" class="px-4 py-2 rounded-lg text-xs sm:text-sm font-semibold transition text-ink-sub hover:text-ink">
+                        2. Pratinjau Pembukuan 2027
+                    </button>
+                </nav>
+                <span class="text-xs text-ink-muted hidden sm:inline">Data ringkas tanpa nomor rumah & tanpa nominal pembayaran</span>
+            </div>
+        </div>
+    </header>
+
+    <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-8">
+        <section class="grid grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-5 mb-8 no-print">
+            <div class="metric-card bg-surface0 rounded-2xl border border-surface1 p-5 sm:p-6">
+                <p class="text-[11px] font-bold text-ink-sub uppercase tracking-wider">Total Titik Rute</p>
+                <div class="mt-2 flex items-baseline gap-2">
+                    <span id="metric-points" class="font-mono text-3xl font-bold text-ink">00</span>
+                    <span class="text-xs text-ink-muted">Rumah & Toko</span>
+                </div>
+            </div>
+            <div class="metric-card bg-surface0 rounded-2xl border border-surface1 p-5 sm:p-6">
+                <p class="text-[11px] font-bold text-ink-sub uppercase tracking-wider">Total KK Warga</p>
+                <div class="mt-2 flex items-baseline gap-2">
+                    <span id="metric-warga" class="font-mono text-3xl font-bold text-teal">00</span>
+                    <span id="metric-houses-sub" class="text-xs text-ink-muted">dari 0 rumah</span>
+                </div>
+            </div>
+            <div class="metric-card bg-surface0 rounded-2xl border border-surface1 p-5 sm:p-6">
+                <p class="text-[11px] font-bold text-ink-sub uppercase tracking-wider">Total Toko Kontrak</p>
+                <div class="mt-2 flex items-baseline gap-2">
+                    <span id="metric-toko" class="font-mono text-3xl font-bold text-peach">00</span>
+                    <span class="text-xs text-ink-muted">Unit usaha</span>
+                </div>
+            </div>
+            <div class="metric-card bg-mantle rounded-2xl border border-teal/40 p-5 sm:p-6">
+                <p class="text-[11px] font-bold text-teal uppercase tracking-wider">Total Pembayar</p>
+                <div class="mt-2 flex items-baseline gap-2">
+                    <span id="metric-total" class="font-mono text-3xl font-bold text-teal">00</span>
+                    <span class="text-xs text-ink-sub">KK + Toko</span>
+                </div>
+            </div>
+        </section>
+
+        <section id="view-manage" class="space-y-6 no-print">
+            <div id="sample-banner" class="hidden rounded-2xl badge-info px-5 py-3.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                <p class="text-xs sm:text-sm leading-relaxed">
+                    <strong>Mode Coba (Try-Before-You-Buy):</strong> Saat ini dimuat 5 data contoh agar Anda bisa langsung mengetes <em>drag &amp; drop</em> tombol grip <strong>⠿</strong> dan pratinjau tabel 2027.
+                </p>
+                <div class="flex items-center gap-3 shrink-0 self-end sm:self-center">
+                    <button onclick="requestClearAll()" class="text-xs font-bold underline hover:opacity-80">Kosongkan Semua</button>
+                    <button onclick="dismissSampleBanner()" class="w-7 h-7 rounded-lg hover:bg-yellow/15 flex items-center justify-center text-sm transition" title="Tutup info">✕</button>
+                </div>
+            </div>
+
+            <div class="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+                <aside class="lg:col-span-4 lg:sticky lg:top-36">
+                    <div id="form-card" class="bg-mantle rounded-2xl border border-surface1 p-6 transition">
+                        <div class="flex items-center justify-between mb-6">
+                            <div>
+                                <span id="form-mode-badge" class="font-mono text-[10px] font-semibold uppercase tracking-widest px-2.5 py-0.5 rounded badge-warga">INPUT BARU</span>
+                                <h2 id="form-title" class="text-lg font-bold text-ink mt-1.5">Tambah Titik Rute</h2>
+                            </div>
+                            <button id="btn-cancel-edit" type="button" onclick="cancelEditMode()" class="hidden text-xs font-semibold text-red hover:underline">Batal Edit</button>
+                        </div>
+
+                        <form id="route-form" onsubmit="handleFormSubmit(event)" class="space-y-5">
+                            <div>
+                                <label class="block text-xs font-semibold text-ink-sub uppercase tracking-wider mb-2">Kategori</label>
+                                <div class="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-crust border border-surface1">
+                                    <button type="button" id="cat-warga" onclick="setFormCategory('warga')" class="py-2.5 px-3 rounded-lg text-xs sm:text-sm font-bold transition bg-teal text-crust">Warga</button>
+                                    <button type="button" id="cat-toko" onclick="setFormCategory('toko')" class="py-2.5 px-3 rounded-lg text-xs sm:text-sm font-semibold transition text-ink-sub hover:text-ink">Toko Kontrak</button>
+                                </div>
+                            </div>
+
+                            <div>
+                                <div class="flex items-center justify-between mb-2">
+                                    <label id="name-input-label" class="block text-xs font-semibold text-ink-sub uppercase tracking-wider">Nama Kepala Keluarga</label>
+                                    <span id="multi-kk-caption" class="font-mono text-[11px] text-ink-muted">1 Rumah Multi-KK</span>
+                                </div>
+                                <div id="names-input-container" class="space-y-2.5"></div>
+                                <button type="button" id="btn-add-kk" onclick="addKKRow()" class="mt-3 w-full py-2.5 px-3 rounded-xl border border-dashed border-surface2 hover:border-teal text-xs font-semibold text-ink-sub hover:text-teal hover:bg-teal/10 transition flex items-center justify-center gap-1.5">
+                                    <span class="font-mono text-sm leading-none">+</span> Tambah KK Serumah
+                                </button>
+                            </div>
+
+                            <div>
+                                <label for="input-note" class="block text-xs font-semibold text-ink-sub uppercase tracking-wider mb-2">
+                                    Catatan <span class="font-normal normal-case text-ink-muted">(Opsional)</span>
+                                </label>
+                                <input type="text" id="input-note" placeholder="Misal: pojok gang, kontrak baru..." class="w-full px-3.5 py-2.5 text-sm rounded-xl border border-surface1 bg-crust text-ink placeholder:text-ink-muted focus:border-teal outline-none transition">
+                            </div>
+
+                            <div class="pt-1">
+                                <button type="submit" id="btn-submit-cta" class="w-full py-3.5 px-4 rounded-xl bg-teal hover:opacity-90 active:scale-[0.99] text-crust font-bold text-sm transition">
+                                    Simpan ke Rute
+                                </button>
+                            </div>
+                        </form>
+                    </div>
+                </aside>
+
+                <div class="lg:col-span-8 space-y-5">
+                    <div class="bg-mantle rounded-2xl border border-surface1 p-5 space-y-4">
+                        <div class="flex flex-col sm:flex-row gap-3">
+                            <div class="relative flex-1">
+                                <input type="text" id="search-input" oninput="renderRouteList({ animateCards: false })" placeholder="Cari nama warga, toko, atau catatan..." class="w-full px-4 py-2.5 text-sm rounded-xl bg-crust text-ink placeholder:text-ink-muted border border-surface1 focus:border-teal outline-none transition">
+                            </div>
+                            <button onclick="requestLoadSample()" class="px-3.5 py-2.5 rounded-xl text-xs font-semibold text-ink-sub hover:text-ink bg-surface0 border border-surface1 hover:border-surface2 transition shrink-0">
+                                Muat 5 Contoh
+                            </button>
+                        </div>
+
+                        <div class="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-surface1">
+                            <div class="flex items-center gap-1.5">
+                                <button onclick="setFilter('all')" data-filter="all" class="filter-btn px-3.5 py-1.5 rounded-full text-xs font-bold bg-teal text-crust transition">Semua</button>
+                                <button onclick="setFilter('warga')" data-filter="warga" class="filter-btn px-3.5 py-1.5 rounded-full text-xs font-semibold bg-surface0 text-ink-sub border border-surface1 hover:text-ink transition">Warga</button>
+                                <button onclick="setFilter('toko')" data-filter="toko" class="filter-btn px-3.5 py-1.5 rounded-full text-xs font-semibold bg-surface0 text-ink-sub border border-surface1 hover:text-ink transition">Toko Kontrak</button>
+                            </div>
+                            <span class="text-xs text-ink-muted flex items-center gap-1.5">
+                                <span class="font-mono font-bold text-teal">⠿</span> Tahan & geser grip kiri (atau ↑ ↓)
+                            </span>
+                        </div>
+                    </div>
+
+                    <div id="filter-notice" class="hidden rounded-xl badge-info px-4 py-3 text-xs flex items-center justify-between">
+                        <span>Filter atau pencarian sedang aktif. Penggeseran urutan dinonaktifkan sementara agar rute utama tetap rapi.</span>
+                        <button onclick="resetFilters()" class="font-bold underline ml-3 shrink-0">Reset</button>
+                    </div>
+
+                    <div id="route-list" class="space-y-4"></div>
+
+                    <div id="empty-state" class="hidden bg-mantle rounded-2xl border border-dashed border-surface2 p-12 text-center">
+                        <div class="font-mono text-xs font-semibold text-ink-muted uppercase tracking-widest mb-2">DAFTAR KOSONG</div>
+                        <h3 class="text-base font-bold text-ink">Belum ada titik rute yang dicatat</h3>
+                        <p class="text-sm text-ink-sub mt-1.5 max-w-md mx-auto">Tambahkan nama warga atau toko kontrak melalui formulir di samping, gunakan Impor Teks, atau muat 5 data contoh.</p>
+                        <button onclick="loadSampleData()" class="mt-5 px-4 py-2.5 rounded-xl bg-surface0 border border-surface1 hover:border-teal text-xs font-semibold text-ink hover:text-teal transition">
+                            Muat 5 Data Contoh
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <section id="view-preview" class="hidden space-y-6">
+            <div class="bg-mantle rounded-2xl border border-surface1 p-5 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 no-print">
+                <div class="inline-flex items-center p-1 rounded-xl bg-crust border border-surface1 w-full sm:w-fit">
+                    <button id="fmt-simple" onclick="setPreviewFormat('simple')" class="flex-1 sm:flex-none px-4 py-2 rounded-lg text-xs sm:text-sm font-bold transition bg-teal text-crust">Daftar Induk Nama</button>
+                    <button id="fmt-2027" onclick="setPreviewFormat('2027')" class="flex-1 sm:flex-none px-4 py-2 rounded-lg text-xs sm:text-sm font-semibold transition text-ink-sub hover:text-ink">Template Buku Iuran 2027 (Jan–Des)</button>
+                </div>
+                <div class="flex flex-wrap items-center gap-2.5">
+                    <button onclick="handleExportExcel()" class="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold bg-teal hover:opacity-90 text-crust transition">Export Excel (.xls)</button>
+                    <button onclick="handlePrintDocument()" class="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-semibold bg-surface0 hover:bg-surface1 text-ink border border-surface1 transition">Cetak / Simpan PDF</button>
+                    <button onclick="handleCopyWA()" class="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-semibold bg-surface0 hover:bg-surface1 text-ink border border-surface1 transition">Salin Teks WA</button>
+                </div>
+            </div>
+
+            <div id="print-area" class="bg-mantle rounded-2xl border border-surface1 p-6 sm:p-10">
+                <div class="text-center border-b-2 border-surface2 pb-5 mb-6">
+                    <p class="font-mono text-xs uppercase tracking-widest text-ink-sub mb-1">PEMBUKUAN IURAN SOSIAL • RT 11 / RW 04</p>
+                    <h2 class="text-lg sm:text-2xl font-extrabold tracking-tight text-ink uppercase">DAFTAR WAJIB IURAN SOSIAL WARGA & TOKO — TAHUN 2027</h2>
+                    <p id="preview-subtitle" class="text-xs sm:text-sm text-ink-sub mt-1.5">Daftar Induk Nama — Disusun berurutan sesuai jalur penarik lapangan</p>
+                </div>
+                <div class="overflow-x-auto">
+                    <table id="preview-table" class="w-full text-left border-collapse text-xs sm:text-sm"></table>
+                </div>
+                <div id="preview-footer" class="mt-6 pt-5 border-t border-surface1 flex flex-wrap items-center justify-between gap-4 text-xs sm:text-sm"></div>
+            </div>
+        </section>
+    </main>
+
+    <div id="import-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/60 backdrop-blur-sm p-4 no-print">
+        <div class="modal-panel bg-mantle rounded-2xl border border-surface1 shadow-2xl w-full max-w-lg overflow-hidden">
+            <div class="px-6 py-4 border-b border-surface1 flex items-center justify-between">
+                <div>
+                    <span class="font-mono text-[10px] font-semibold uppercase tracking-widest text-teal">IMPOR MASSAL</span>
+                    <h3 class="text-base font-bold text-ink">Tempel Daftar Nama dari Teks</h3>
+                </div>
+                <button onclick="closeImportModal()" class="p-1.5 rounded-lg text-ink-muted hover:text-ink hover:bg-surface0 transition">✕</button>
+            </div>
+            <div class="p-6 space-y-4">
+                <div class="bg-crust border border-surface1 rounded-xl p-4 text-xs text-ink-sub space-y-1.5">
+                    <p class="font-semibold text-ink">Aturan pembacaan otomatis:</p>
+                    <p>• Baris biasa = <strong>Warga 1 KK</strong> | Tanda <span class="font-mono font-bold text-teal">+</span> = <strong>Multi-KK serumah</strong></p>
+                    <p>• Awalan <span class="font-mono font-bold text-peach">[Toko]</span> = <strong>Toko Kontrak</strong> | Tanda <span class="font-mono font-bold text-yellow">|</span> = <strong>Catatan</strong></p>
+                </div>
+                <textarea id="import-textarea" rows="7" placeholder="1. Bpk. Ahmad Fauzi&#10;2. Bpk. Slamet + Bpk. Budi Santoso&#10;3. [Toko] Warung Sembako Barokah&#10;4. Ibu Siti Aminah | pojok gang" class="w-full p-3.5 text-sm font-mono rounded-xl border border-surface1 bg-crust text-ink placeholder:text-ink-muted focus:border-teal outline-none transition"></textarea>
+                <div class="flex flex-col sm:flex-row items-stretch sm:items-center justify-end gap-2 pt-1">
+                    <button type="button" onclick="closeImportModal()" class="px-4 py-2.5 rounded-xl text-xs sm:text-sm font-semibold text-ink-sub hover:bg-surface0 transition">Batal</button>
+                    <button type="button" onclick="processImportText(false)" class="px-4 py-2.5 rounded-xl text-xs sm:text-sm font-semibold bg-surface0 border border-surface1 hover:border-teal text-ink hover:text-teal transition">Tambahkan ke Daftar</button>
+                    <button type="button" onclick="processImportText(true)" class="px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold bg-teal hover:opacity-90 text-crust transition">Ganti Semua Data</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div id="confirm-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/60 backdrop-blur-sm p-4 no-print">
+        <div class="modal-panel bg-mantle rounded-2xl border border-surface1 shadow-2xl w-full max-w-sm p-6 space-y-4">
+            <h3 id="confirm-title" class="text-base font-bold text-ink">Konfirmasi</h3>
+            <p id="confirm-message" class="text-sm text-ink-sub leading-relaxed"></p>
+            <div class="flex items-center justify-end gap-2 pt-2">
+                <button onclick="closeConfirmModal()" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold text-ink-sub hover:bg-surface0 transition">Batal</button>
+                <button id="confirm-ok-btn" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-bold bg-red text-crust hover:opacity-90 transition">Ya, Lanjutkan</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="toast-container" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2 pointer-events-none no-print"></div>
+
+    <script type="module" src="js/app.js"></script>
+</body>
+</html>
