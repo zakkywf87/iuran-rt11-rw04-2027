@@ -1,0 +1,43 @@
+/* Aturan Cetak / PDF Hitam-Putih Hemat Tinta */
+body {
+    background: #FFFFFF !important;
+    background-image: none !important;
+    color: #000000 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+}
+.no-print {
+    display: none !important;
+}
+#print-area {
+    display: block !important;
+    background: #FFFFFF !important;
+    color: #000000 !important;
+    border: none !important;
+    box-shadow: none !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    width: 100% !important;
+}
+#print-area * {
+    color: #000000 !important;
+    background: transparent !important;
+    border-color: #27272A !important;
+}
+table {
+    width: 100% !important;
+    border-collapse: collapse !important;
+    font-size: 10.5px !important;
+}
+th, td {
+    border: 1px solid #27272A !important;
+    padding: 5px 6px !important;
+}
+th {
+    background-color: #F4F4F5 !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+}
+tr {
+    page-break-inside: avoid;
+}
