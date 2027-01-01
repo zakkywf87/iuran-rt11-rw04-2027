@@ -1,111 +1,131 @@
-import { pad2 } from './data.js';
+let animeLib = null;
 
-export function getAnimeAPI() {
-    return window.anime && typeof window.anime.animate === 'function' ? window.anime : null;
+const prefersReducedMotion = () =>
+  typeof window !== 'undefined' &&
+  window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+export async function initMotion() {
+  if (prefersReducedMotion()) return;
+  try {
+    animeLib = await import('https://cdn.jsdelivr.net/npm/animejs/+esm');
+  } catch {
+    animeLib = null;
+  }
+  bindGlobalInteractions();
 }
 
-export function prefersReducedMotion() {
-    return window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+function runAnimate(targets, params) {
+  if (prefersReducedMotion() || !animeLib?.animate || !targets) return;
+  try {
+    animeLib.animate(targets, params);
+  } catch {
+    // Fallback aman tanpa mengganggu fungsi utama
+  }
 }
 
-export function runAnim(targets, params) {
-    const api = getAnimeAPI();
-    if (!api || !targets || prefersReducedMotion()) {
-        if (params && typeof params.onComplete === 'function') params.onComplete();
-        return null;
-    }
-    try {
-        return api.animate(targets, params);
-    } catch (err) {
-        console.warn('Anime.js fallback:', err);
-        if (params && typeof params.onComplete === 'function') params.onComplete();
-        return null;
-    }
+function bindGlobalInteractions() {
+  // Efek tekan-pantul pada tombol
+  document.addEventListener('pointerdown', (e) => {
+    if (!(e.target instanceof Element)) return;
+    const btn = e.target.closest('button, label[for="inputRestoreJson"]');
+    if (!btn || btn.disabled) return;
+    runAnimate(btn, {
+      scale: [1, 0.96],
+      duration: 110,
+      ease: 'outQuad',
+    });
+  });
+
+  document.addEventListener('pointerup', (e) => {
+    if (!(e.target instanceof Element)) return;
+    const btn = e.target.closest('button, label[for="inputRestoreJson"]');
+    if (!btn) return;
+    runAnimate(btn, {
+      scale: 1,
+      duration: 240,
+      ease: 'outBack',
+    });
+  });
+
+  // Hover halus pada metric-card & route-card (non-dragging)
+  document.addEventListener(
+    'pointerenter',
+    (e) => {
+      if (!(e.target instanceof Element)) return;
+      if (document.body.classList.contains('is-dragging')) return;
+      if (!e.target.matches('.metric-card, .route-card')) return;
+      runAnimate(e.target, {
+        y: -2,
+        duration: 180,
+        ease: 'outQuad',
+      });
+    },
+    true
+  );
+
+  document.addEventListener(
+    'pointerleave',
+    (e) => {
+      if (!(e.target instanceof Element)) return;
+      if (!e.target.matches('.metric-card, .route-card')) return;
+      runAnimate(e.target, {
+        y: 0,
+        duration: 200,
+        ease: 'outQuad',
+      });
+    },
+    true
+  );
 }
 
-export function animateMetricNumber(el, fromVal, toVal) {
-    if (!el) return;
-    if (fromVal === toVal || !getAnimeAPI() || prefersReducedMotion()) {
-        el.textContent = pad2(toVal);
-        return;
-    }
-    const counter = { val: fromVal };
-    runAnim(counter, {
-        val: toVal,
-        duration: 460,
-        ease: 'outExpo',
-        onUpdate: () => { el.textContent = pad2(Math.round(counter.val)); },
-        onComplete: () => { el.textContent = pad2(toVal); }
-    });
-    runAnim(el, {
-        scale: [1, 1.12, 1],
-        duration: 340,
-        ease: 'outBack(1.6)'
-    });
+export function animateCounter(el, targetValue) {
+  if (!el) return;
+  const fromVal = parseInt(el.textContent || '0', 10) || 0;
+  if (prefersReducedMotion() || !animeLib?.animate || fromVal === targetValue) {
+    el.textContent = String(targetValue);
+    return;
+  }
+  const obj = { val: fromVal };
+  runAnimate(obj, {
+    val: targetValue,
+    duration: 380,
+    ease: 'outExpo',
+    onUpdate: () => {
+      el.textContent = String(Math.round(obj.val));
+    },
+  });
 }
 
-export function initGlobalMicroInteractions(isDraggingFn) {
-    document.addEventListener('pointerdown', (e) => {
-        if (!(e.target instanceof Element)) return;
-        const btn = e.target.closest('button, label[class*="cursor-pointer"]');
-        if (!btn || btn.disabled || btn.classList.contains('drag-handle')) return;
-        runAnim(btn, { scale: 0.95, duration: 110, ease: 'outQuad' });
-    });
-
-    const releaseButton = (e) => {
-        if (!(e.target instanceof Element)) return;
-        const btn = e.target.closest('button, label[class*="cursor-pointer"]');
-        if (!btn || btn.classList.contains('drag-handle')) return;
-        runAnim(btn, { scale: 1, duration: 300, ease: 'outBack(1.8)' });
-    };
-    document.addEventListener('pointerup', releaseButton);
-    document.addEventListener('pointercancel', releaseButton);
-
-    document.addEventListener('focusin', (e) => {
-        if (!(e.target instanceof Element)) return;
-        const field = e.target.closest('input, textarea');
-        if (!field) return;
-        runAnim(field, { scale: [0.992, 1], duration: 240, ease: 'outQuad' });
-    });
-
-    document.addEventListener('pointerenter', (e) => {
-        if (e.pointerType !== 'mouse' || isDraggingFn()) return;
-        if (!(e.target instanceof Element) || !e.target.matches('.metric-card, .route-card')) return;
-        runAnim(e.target, { y: -3, duration: 220, ease: 'outQuad' });
-    }, true);
-
-    document.addEventListener('pointerleave', (e) => {
-        if (e.pointerType !== 'mouse' || isDraggingFn()) return;
-        if (!(e.target instanceof Element) || !e.target.matches('.metric-card, .route-card')) return;
-        runAnim(e.target, { y: 0, duration: 260, ease: 'outExpo' });
-    }, true);
+export function animateListEntrance(selector) {
+  if (prefersReducedMotion() || !animeLib?.animate) return;
+  const els = document.querySelectorAll(selector);
+  if (!els.length) return;
+  runAnimate(els, {
+    opacity: [0, 1],
+    y: [10, 0],
+    duration: 280,
+    delay: animeLib.stagger ? animeLib.stagger(28) : 0,
+    ease: 'outQuad',
+  });
 }
 
-export function playEntranceAnimations() {
-    const api = getAnimeAPI();
-    if (!api || prefersReducedMotion()) return;
-
-    runAnim('#app-header', { opacity: [0, 1], y: [-12, 0], duration: 420, ease: 'outExpo' });
-    runAnim('.metric-card', {
-        opacity: [0, 1],
-        y: [16, 0],
-        scale: [0.97, 1],
-        duration: 480,
-        delay: api.stagger(65, { start: 80 }),
-        ease: 'outExpo'
-    });
-    runAnim('#form-card', { opacity: [0, 1], x: [-14, 0], duration: 480, delay: 140, ease: 'outExpo' });
+export function animateModalOpen(cardEl) {
+  if (!cardEl) return;
+  runAnimate(cardEl, {
+    opacity: [0, 1],
+    scale: [0.95, 1],
+    y: [8, 0],
+    duration: 220,
+    ease: 'outBack',
+  });
 }
 
-export function animateStaggerElements(elements, maxTotalDelay = 360, duration = 380) {
-    const api = getAnimeAPI();
-    if (!api || !elements.length || prefersReducedMotion()) return;
-    const step = Math.min(40, Math.floor(maxTotalDelay / Math.max(elements.length, 1)));
-    runAnim(elements, {
-        opacity: [0, 1],
-        y: [12, 0],
-        duration,
-        delay: api.stagger(step),
-        ease: 'outExpo'
-    });
+export function animateToast(el) {
+  if (!el) return;
+  runAnimate(el, {
+    opacity: [0, 1],
+    y: [14, 0],
+    duration: 220,
+    ease: 'outBack',
+  });
 }
