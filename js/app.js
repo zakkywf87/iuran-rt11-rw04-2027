@@ -1,5 +1,12 @@
 import { MONTHS_SHORT, createId } from './data.js';
 import {
+  exportToExcel,
+  buildWhatsAppText,
+  parseTextImport,
+  formatCategoryLabel,
+  flattenEntriesForOutput,
+} from './export.js';
+import {
   loadEntries,
   saveEntries,
   exportBackupJson,
