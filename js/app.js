@@ -1,661 +1,689 @@
-import { SAMPLE_DATA, MONTHS_2027, generateId, pad2, escapeHtml, escapeAttr } from './data.js';
-import { loadFromStorage, saveToStorage, downloadBackupJSON, readBackupJSON } from './storage.js';
-import { createDragController } from './dragdrop.js';
-import { flattenRows, parseImportText, exportRowsToExcel, buildWhatsAppText } from './export.js';
+import { MONTHS_SHORT, createId } from './data.js';
 import {
-    runAnim,
-    animateMetricNumber,
-    initGlobalMicroInteractions,
-    playEntranceAnimations,
-    animateStaggerElements
+  loadEntries,
+  saveEntries,
+  exportBackupJson,
+  parseBackupJson,
+} from './storage.js';
+import {
+  initMotion,
+  animateCounter,
+  animateListEntrance,
+  animateModalOpen,
+  animateToast,
 } from './motion.js';
+import { initDragAndDrop } from './dragdrop.js';
+import {
+  exportToExcel,
+  buildWhatsAppText,
+  parseTextImport,
+  formatCategoryLabel,
+} from './export.js';
 
-let items = [];
-let isSampleMode = false;
-let bannerDismissed = false;
-let formCategory = 'warga';
-let editingId = null;
-let activeTab = 'manage';
+// State
+let entries = loadEntries();
 let activeFilter = 'all';
-let previewFormat = 'simple';
+let searchQuery = '';
+let selectedCategory = 'warga';
+let editingId = null;
+let previewMode = 'simple'; // 'simple' | 'monthly'
 let confirmAction = null;
-let metricCache = { points: 0, warga: 0, toko: 0, total: 0 };
+let toastTimer = null;
 
-const dragController = createDragController({
-    getListEl: () => document.getElementById('route-list'),
-    isBlocked: () => isFilterActive(),
-    onBlocked: () => showToast('Urutan rute hanya bisa digeser saat filter "Semua" aktif dan pencarian kosong.', 'info'),
-    onCancel: () => showToast('Penggeseran urutan dibatalkan.', 'info'),
-    onReorder: (fromIdx, toIdx) => {
-        const [moved] = items.splice(fromIdx, 1);
-        items.splice(toIdx, 0, moved);
-        persist();
-        renderAll({ animateCards: false, highlightId: moved.id });
-        showToast('Urutan rute diperbarui.');
-    }
-});
+// DOM Refs
+const el = {
+  tabManage: document.getElementById('tabManage'),
+  tabPreview: document.getElementById('tabPreview'),
+  panelManage: document.getElementById('panelManage'),
+  panelPreview: document.getElementById('panelPreview'),
 
-document.addEventListener('DOMContentLoaded', () => {
-    const loaded = loadFromStorage();
-    items = loaded.items;
-    isSampleMode = loaded.isSampleMode;
+  entryForm: document.getElementById('entryForm'),
+  formModeBadge: document.getElementById('formModeBadge'),
+  formTitle: document.getElementById('formTitle'),
+  btnCancelEdit: document.getElementById('btnCancelEdit'),
+  catWarga: document.getElementById('catWarga'),
+  catToko: document.getElementById('catToko'),
+  kkSectionTitle: document.getElementById('kkSectionTitle'),
+  kkSectionHint: document.getElementById('kkSectionHint'),
+  kkListContainer: document.getElementById('kkListContainer'),
+  btnAddKk: document.getElementById('btnAddKk'),
+  inputNote: document.getElementById('inputNote'),
+  btnSubmitForm: document.getElementById('btnSubmitForm'),
 
-    resetForm();
-    renderAll({ animateCards: true });
-    initGlobalMicroInteractions(() => dragController.isDragging());
-    playEntranceAnimations();
+  metricHouses: document.getElementById('metricHouses'),
+  metricKk: document.getElementById('metricKk'),
+  metricWarga: document.getElementById('metricWarga'),
+  metricToko: document.getElementById('metricToko'),
 
-    document.addEventListener('click', (e) => {
-        const wrapper = document.getElementById('backup-dropdown-wrapper');
-        if (wrapper && !wrapper.contains(e.target)) closeBackupMenu();
-    });
+  searchInput: document.getElementById('searchInput'),
+  filterPills: document.querySelectorAll('.filter-pill'),
+  routeList: document.getElementById('routeList'),
+  emptyRouteState: document.getElementById('emptyRouteState'),
 
-    document.getElementById('confirm-ok-btn').addEventListener('click', () => {
-        if (typeof confirmAction === 'function') confirmAction();
-        closeConfirmModal();
-    });
-});
+  modeSimple: document.getElementById('modeSimple'),
+  modeMonthly: document.getElementById('modeMonthly'),
+  previewSubtitle: document.getElementById('previewSubtitle'),
+  previewTableHead: document.getElementById('previewTableHead'),
+  previewTableBody: document.getElementById('previewTableBody'),
+  btnPrint: document.getElementById('btnPrint'),
+  btnExportExcel: document.getElementById('btnExportExcel'),
+  btnCopyWa: document.getElementById('btnCopyWa'),
 
-function persist() {
-    try {
-        saveToStorage(items, isSampleMode);
-    } catch {
-        showToast('Gagal menyimpan ke memori browser.', 'error');
-    }
+  btnOpenImport: document.getElementById('btnOpenImport'),
+  importModal: document.getElementById('importModal'),
+  importModalCard: document.getElementById('importModalCard'),
+  importTextarea: document.getElementById('importTextarea'),
+  btnCloseImport: document.getElementById('btnCloseImport'),
+  btnCancelImport: document.getElementById('btnCancelImport'),
+  btnConfirmImport: document.getElementById('btnConfirmImport'),
+
+  btnBackupMenu: document.getElementById('btnBackupMenu'),
+  backupDropdown: document.getElementById('backupDropdown'),
+  btnExportJson: document.getElementById('btnExportJson'),
+  inputRestoreJson: document.getElementById('inputRestoreJson'),
+  btnClearAll: document.getElementById('btnClearAll'),
+
+  confirmModal: document.getElementById('confirmModal'),
+  confirmModalCard: document.getElementById('confirmModalCard'),
+  confirmTitle: document.getElementById('confirmTitle'),
+  confirmMessage: document.getElementById('confirmMessage'),
+  btnCancelConfirm: document.getElementById('btnCancelConfirm'),
+  btnOkConfirm: document.getElementById('btnOkConfirm'),
+
+  toastEl: document.getElementById('toastEl'),
+};
+
+function escapeHtml(str) {
+  return String(str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
 }
 
-function switchTab(tab) {
-    if (activeTab === tab) return;
-    activeTab = tab;
-    const btnManage = document.getElementById('tab-manage');
-    const btnPreview = document.getElementById('tab-preview');
-    const viewManage = document.getElementById('view-manage');
-    const viewPreview = document.getElementById('view-preview');
+function showToast(message, tone = 'teal') {
+  const borderClass =
+    tone === 'red'
+      ? 'border-red/50 text-red'
+      : tone === 'yellow'
+        ? 'border-yellow/50 text-yellow'
+        : 'border-teal/50 text-text';
 
-    const activeCls = 'px-4 py-2 rounded-lg text-xs sm:text-sm font-bold transition bg-teal text-crust shadow-sm';
-    const idleCls = 'px-4 py-2 rounded-lg text-xs sm:text-sm font-semibold transition text-ink-sub hover:text-ink';
+  el.toastEl.className = `no-print fixed bottom-5 right-5 z-50 max-w-sm px-4 py-3 rounded-xl bg-mantle border shadow-2xl text-sm font-medium ${borderClass}`;
+  el.toastEl.textContent = message;
+  el.toastEl.classList.remove('hidden');
+  animateToast(el.toastEl);
 
-    btnManage.className = tab === 'manage' ? activeCls : idleCls;
-    btnPreview.className = tab === 'preview' ? activeCls : idleCls;
-    viewManage.classList.toggle('hidden', tab !== 'manage');
-    viewPreview.classList.toggle('hidden', tab !== 'preview');
-
-    const targetView = tab === 'manage' ? viewManage : viewPreview;
-    if (tab === 'preview') renderPreviewTable();
-    runAnim(targetView, { opacity: [0, 1], y: [12, 0], duration: 340, ease: 'outExpo' });
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => {
+    el.toastEl.classList.add('hidden');
+  }, 2800);
 }
 
-function toggleBackupMenu() {
-    const menu = document.getElementById('backup-menu');
-    if (menu.classList.contains('hidden')) {
-        menu.classList.remove('hidden');
-        runAnim(menu, { opacity: [0, 1], y: [-8, 0], scale: [0.95, 1], duration: 220, ease: 'outExpo' });
-    } else {
-        closeBackupMenu();
-    }
-}
+// --- FORM MULTI-KK ---
+function renderKkInputs(values = ['']) {
+  el.kkListContainer.innerHTML = '';
+  const list = values.length ? values : [''];
 
-function closeBackupMenu() {
-    const menu = document.getElementById('backup-menu');
-    if (menu.classList.contains('hidden')) return;
-    runAnim(menu, {
-        opacity: [1, 0], y: [0, -6], scale: [1, 0.96], duration: 150, ease: 'inQuad',
-        onComplete: () => {
-            menu.classList.add('hidden');
-            menu.style.opacity = '';
-            menu.style.transform = '';
-        }
-    });
-}
-
-function dismissSampleBanner() {
-    bannerDismissed = true;
-    const banner = document.getElementById('sample-banner');
-    runAnim(banner, {
-        opacity: [1, 0], y: [0, -8], duration: 200, ease: 'inQuad',
-        onComplete: () => {
-            banner.classList.add('hidden');
-            banner.style.opacity = '';
-            banner.style.transform = '';
-        }
-    });
-}
-
-function setFormCategory(cat, presetNames = null) {
-    formCategory = cat;
-    const btnWarga = document.getElementById('cat-warga');
-    const btnToko = document.getElementById('cat-toko');
-    const label = document.getElementById('name-input-label');
-    const caption = document.getElementById('multi-kk-caption');
-    const btnAddKK = document.getElementById('btn-add-kk');
-
-    if (cat === 'warga') {
-        btnWarga.className = 'py-2.5 px-3 rounded-lg text-xs sm:text-sm font-bold transition bg-teal text-crust';
-        btnToko.className = 'py-2.5 px-3 rounded-lg text-xs sm:text-sm font-semibold transition text-ink-sub hover:text-ink';
-        label.textContent = 'Nama Kepala Keluarga';
-        caption.classList.remove('hidden');
-        btnAddKK.classList.remove('hidden');
-        runAnim(btnWarga, { scale: [0.95, 1], duration: 240, ease: 'outBack(1.6)' });
-    } else {
-        btnToko.className = 'py-2.5 px-3 rounded-lg text-xs sm:text-sm font-bold transition bg-peach text-crust';
-        btnWarga.className = 'py-2.5 px-3 rounded-lg text-xs sm:text-sm font-semibold transition text-ink-sub hover:text-ink';
-        label.textContent = 'Nama Toko / Pengontrak';
-        caption.classList.add('hidden');
-        btnAddKK.classList.add('hidden');
-        runAnim(btnToko, { scale: [0.95, 1], duration: 240, ease: 'outBack(1.6)' });
-    }
-
-    if (presetNames) {
-        renderNameInputs(presetNames);
-    } else {
-        const current = getFormNames();
-        renderNameInputs(cat === 'toko' ? [current[0] || ''] : (current.length ? current : ['']));
-    }
-}
-
-function renderNameInputs(values) {
-    const container = document.getElementById('names-input-container');
-    container.innerHTML = '';
-    (values.length ? values : ['']).forEach((val, idx) => appendNameInputRow(container, val, idx));
-    runAnim(container.children, { opacity: [0, 1], y: [-6, 0], duration: 240, ease: 'outExpo' });
-}
-
-function addKKRow() {
-    const container = document.getElementById('names-input-container');
-    const newRow = appendNameInputRow(container, '', container.children.length);
-    const inputs = container.querySelectorAll('input');
-    if (inputs.length) inputs[inputs.length - 1].focus();
-    if (newRow) {
-        runAnim(newRow, { opacity: [0, 1], y: [-10, 0], scale: [0.97, 1], duration: 280, ease: 'outBack(1.4)' });
-    }
-}
-
-function appendNameInputRow(container, value, idx) {
+  list.forEach((val, idx) => {
     const row = document.createElement('div');
     row.className = 'flex items-center gap-2';
-    const isToko = formCategory === 'toko';
-    const placeholder = isToko ? 'Contoh: Warung Sembako Barokah' : (idx === 0 ? 'Contoh: Bpk. Ahmad Fauzi' : `Nama KK ke-${idx + 1} serumah`);
+
+    const labelBadge =
+      selectedCategory === 'warga'
+        ? `<span class="shrink-0 px-2 py-2 rounded-lg bg-crust border border-surface0 text-xs font-mono font-semibold text-teal">KK${idx + 1}</span>`
+        : '';
+
+    const removeBtn =
+      selectedCategory === 'warga' && list.length > 1
+        ? `<button type="button" data-remove-kk="${idx}" class="px-2.5 py-2 rounded-lg bg-red/10 text-red hover:bg-red/20 text-xs font-bold transition-colors">&times;</button>`
+        : '';
+
+    const placeholder =
+      selectedCategory === 'toko'
+        ? 'Contoh: Warung Sembako Barokah'
+        : `Nama Kepala Keluarga ${idx + 1}`;
 
     row.innerHTML = `
-        ${!isToko ? `<span class="font-mono text-[11px] font-semibold text-teal bg-surface0 border border-surface1 rounded-md px-1.5 py-1 w-9 text-center shrink-0">KK${idx + 1}</span>` : ''}
-        <input type="text" value="${escapeAttr(value)}" placeholder="${placeholder}" required class="flex-1 px-3.5 py-2.5 text-sm rounded-xl border border-surface1 bg-crust text-ink placeholder:text-ink-muted focus:border-teal outline-none transition">
-        ${idx > 0 ? `<button type="button" onclick="removeKKRow(this)" class="p-2 rounded-lg text-ink-muted hover:text-red hover:bg-red/15 transition" title="Hapus KK ini">✕</button>` : ''}
+      ${labelBadge}
+      <input type="text" data-kk-input value="${escapeHtml(val)}" placeholder="${placeholder}" required class="w-full px-3.5 py-2.5 rounded-xl bg-crust border border-surface1 text-sm text-text placeholder:text-overlay1 focus:outline-none focus:border-teal transition-colors" />
+      ${removeBtn}
     `;
-    container.appendChild(row);
-    return row;
+    el.kkListContainer.appendChild(row);
+  });
 }
 
-function removeKKRow(btn) {
-    const row = btn.parentElement;
-    if (!row || row.dataset.removing === 'true') return;
-    row.dataset.removing = 'true';
-    runAnim(row, {
-        opacity: [1, 0], x: [0, 16], duration: 180, ease: 'inQuad',
-        onComplete: () => {
-            row.remove();
-            document.querySelectorAll('#names-input-container > div').forEach((r, idx) => {
-                const tag = r.querySelector('span');
-                if (tag) tag.textContent = `KK${idx + 1}`;
-            });
-        }
-    });
+function getCurrentKkValues() {
+  return Array.from(el.kkListContainer.querySelectorAll('[data-kk-input]')).map(
+    (input) => input.value
+  );
 }
 
-function getFormNames() {
-    return Array.from(document.querySelectorAll('#names-input-container input')).map(i => i.value.trim()).filter(Boolean);
+function setFormCategory(cat) {
+  selectedCategory = cat === 'toko' ? 'toko' : 'warga';
+  const isWarga = selectedCategory === 'warga';
+
+  el.catWarga.className = `cat-toggle py-2 rounded-lg text-sm font-semibold transition-colors ${
+    isWarga ? 'bg-teal text-crust' : 'text-subtext0 hover:text-text'
+  }`;
+  el.catToko.className = `cat-toggle py-2 rounded-lg text-sm font-semibold transition-colors ${
+    !isWarga ? 'bg-peach text-crust' : 'text-subtext0 hover:text-text'
+  }`;
+
+  el.kkSectionTitle.textContent = isWarga ? 'Nama Kepala Keluarga' : 'Nama Toko Kontrak';
+  el.kkSectionHint.classList.toggle('hidden', !isWarga);
+  el.btnAddKk.classList.toggle('hidden', !isWarga);
+
+  const current = getCurrentKkValues();
+  renderKkInputs(isWarga ? current : [current[0] || '']);
 }
 
 function resetForm() {
-    editingId = null;
-    document.getElementById('form-mode-badge').textContent = 'INPUT BARU';
-    document.getElementById('form-title').textContent = 'Tambah Titik Rute';
-    document.getElementById('btn-submit-cta').textContent = 'Simpan ke Rute';
-    document.getElementById('btn-cancel-edit').classList.add('hidden');
-    document.getElementById('form-card').classList.remove('ring-2', 'ring-teal');
-    document.getElementById('input-note').value = '';
-    setFormCategory('warga', ['']);
+  editingId = null;
+  el.formModeBadge.textContent = 'TAMBAH BARU';
+  el.formTitle.textContent = 'Tambah Titik Rute';
+  el.btnSubmitForm.textContent = 'Simpan ke Daftar Rute';
+  el.btnCancelEdit.classList.add('hidden');
+  el.inputNote.value = '';
+  setFormCategory('warga');
+  renderKkInputs(['']);
 }
 
-function startEditMode(id) {
-    const item = items.find(i => i.id === id);
-    if (!item) return;
-    editingId = id;
-    document.getElementById('form-mode-badge').textContent = 'MODE EDIT';
-    document.getElementById('form-title').textContent = 'Ubah Data Titik Rute';
-    document.getElementById('btn-submit-cta').textContent = 'Simpan Perubahan';
-    document.getElementById('btn-cancel-edit').classList.remove('hidden');
-    const formCard = document.getElementById('form-card');
-    formCard.classList.add('ring-2', 'ring-teal');
-    document.getElementById('input-note').value = item.note || '';
-    setFormCategory(item.category, item.names);
-    runAnim(formCard, { scale: [0.985, 1.01, 1], duration: 340, ease: 'outBack(1.5)' });
-    if (window.innerWidth < 1024) formCard.scrollIntoView({ behavior: 'smooth' });
+function startEdit(id) {
+  const item = entries.find((e) => e.id === id);
+  if (!item) return;
+
+  editingId = item.id;
+  el.formModeBadge.textContent = 'MODE EDIT';
+  el.formTitle.textContent = 'Ubah Data Titik Rute';
+  el.btnSubmitForm.textContent = 'Simpan Perubahan';
+  el.btnCancelEdit.classList.remove('hidden');
+
+  setFormCategory(item.category);
+  renderKkInputs([...item.names]);
+  el.inputNote.value = item.note || '';
+  el.entryForm.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
 }
 
-function cancelEditMode() { resetForm(); }
-
-function handleFormSubmit(e) {
-    e.preventDefault();
-    const names = getFormNames();
-    if (!names.length) return showToast('Masukkan minimal satu nama.', 'error');
-
-    const note = document.getElementById('input-note').value.trim();
-    const finalNames = formCategory === 'toko' ? [names[0]] : names;
-    let affectedId = null;
-
-    if (editingId) {
-        const idx = items.findIndex(i => i.id === editingId);
-        if (idx !== -1) {
-            affectedId = editingId;
-            items[idx] = { ...items[idx], category: formCategory, names: finalNames, note };
-        }
-        showToast('Perubahan data berhasil disimpan.');
-    } else {
-        affectedId = generateId();
-        items.push({ id: affectedId, category: formCategory, names: finalNames, note });
-        showToast('Titik rute baru berhasil disimpan.');
-    }
-
-    isSampleMode = false;
-    persist();
-    resetForm();
-    renderAll({ animateCards: false, highlightId: affectedId });
-    runAnim('#form-card', { scale: [1, 1.015, 1], duration: 300, ease: 'outQuad' });
-}
-
-function renderAll(options = {}) {
-    renderMetrics();
-    renderRouteList(options);
-    if (activeTab === 'preview') renderPreviewTable();
-}
-
+// --- METRICS & ROUTE LIST ---
 function renderMetrics() {
-    let totalWargaKK = 0, totalHouses = 0, totalToko = 0;
-    items.forEach(item => {
-        if (item.category === 'warga') { totalHouses++; totalWargaKK += item.names.length; }
-        else { totalToko++; }
-    });
-    const nextPoints = items.length;
-    const nextTotal = totalWargaKK + totalToko;
+  const totalHouses = entries.length;
+  const wargaEntries = entries.filter((e) => e.category === 'warga');
+  const tokoEntries = entries.filter((e) => e.category === 'toko');
+  const totalKk = wargaEntries.reduce((sum, e) => sum + e.names.length, 0);
 
-    animateMetricNumber(document.getElementById('metric-points'), metricCache.points, nextPoints);
-    animateMetricNumber(document.getElementById('metric-warga'), metricCache.warga, totalWargaKK);
-    animateMetricNumber(document.getElementById('metric-toko'), metricCache.toko, totalToko);
-    animateMetricNumber(document.getElementById('metric-total'), metricCache.total, nextTotal);
-    document.getElementById('metric-houses-sub').textContent = `dari ${totalHouses} rumah`;
-
-    metricCache = { points: nextPoints, warga: totalWargaKK, toko: totalToko, total: nextTotal };
+  animateCounter(el.metricHouses, totalHouses);
+  animateCounter(el.metricKk, totalKk);
+  animateCounter(el.metricWarga, wargaEntries.length);
+  animateCounter(el.metricToko, tokoEntries.length);
 }
 
-function isFilterActive() {
-    return document.getElementById('search-input').value.trim() !== '' || activeFilter !== 'all';
+function getFilteredEntries() {
+  const q = searchQuery.trim().toLowerCase();
+  return entries.filter((item) => {
+    if (activeFilter !== 'all' && item.category !== activeFilter) return false;
+    if (!q) return true;
+    const inNames = item.names.some((n) => n.toLowerCase().includes(q));
+    const inNote = (item.note || '').toLowerCase().includes(q);
+    return inNames || inNote;
+  });
 }
 
-function setFilter(filter) {
-    activeFilter = filter;
-    document.querySelectorAll('.filter-btn').forEach(btn => {
-        if (btn.dataset.filter === filter) {
-            btn.className = 'filter-btn px-3.5 py-1.5 rounded-full text-xs font-bold bg-teal text-crust transition';
-            runAnim(btn, { scale: [0.92, 1], duration: 240, ease: 'outBack(1.8)' });
-        } else {
-            btn.className = 'filter-btn px-3.5 py-1.5 rounded-full text-xs font-semibold bg-surface0 text-ink-sub border border-surface1 hover:text-ink transition';
-        }
-    });
-    renderRouteList({ animateCards: true });
-}
+function renderRouteList(withAnim = false) {
+  const filtered = getFilteredEntries();
+  el.routeList.innerHTML = '';
 
-function resetFilters() {
-    document.getElementById('search-input').value = '';
-    setFilter('all');
-}
+  if (filtered.length === 0) {
+    el.emptyRouteState.classList.remove('hidden');
+    return;
+  }
+  el.emptyRouteState.classList.add('hidden');
 
-function renderRouteList(options = {}) {
-    const { animateCards = false, highlightId = null } = options;
-    const listEl = document.getElementById('route-list');
-    const emptyEl = document.getElementById('empty-state');
-    const query = document.getElementById('search-input').value.trim().toLowerCase();
-    const isFiltered = isFilterActive();
+  const isUnfiltered = activeFilter === 'all' && !searchQuery.trim();
 
-    document.getElementById('sample-banner').classList.toggle('hidden', !(isSampleMode && items.length > 0 && !bannerDismissed));
-    document.getElementById('filter-notice').classList.toggle('hidden', !isFiltered);
+  filtered.forEach((item) => {
+    const globalIndex = entries.findIndex((e) => e.id === item.id);
+    const numStr = String(globalIndex + 1).padStart(2, '0');
+    const isToko = item.category === 'toko';
+    const isMultiKk = !isToko && item.names.length > 1;
 
-    if (!items.length) {
-        listEl.innerHTML = '';
-        emptyEl.classList.remove('hidden');
-        runAnim(emptyEl, { opacity: [0, 1], y: [12, 0], duration: 320, ease: 'outExpo' });
-        return;
-    }
-    emptyEl.classList.add('hidden');
+    const numberBadgeClass = isToko
+      ? 'bg-peach text-crust'
+      : 'bg-teal text-crust';
 
-    const filtered = items
-        .map((item, idx) => ({ item, originalIndex: idx }))
-        .filter(({ item }) => {
-            if (activeFilter !== 'all' && item.category !== activeFilter) return false;
-            if (query) {
-                return item.names.some(n => n.toLowerCase().includes(query)) || (item.note || '').toLowerCase().includes(query);
-            }
-            return true;
-        });
+    const catBadgeClass = isToko
+      ? 'bg-peach/15 text-peach border-peach/30'
+      : 'bg-teal/15 text-teal border-teal/30';
 
-    if (!filtered.length) {
-        listEl.innerHTML = `<div class="bg-mantle rounded-2xl border border-surface1 p-10 text-center text-sm text-ink-sub">Tidak ada warga atau toko yang cocok dengan pencarian Anda.</div>`;
-        return;
-    }
-
-    listEl.innerHTML = filtered.map(({ item, originalIndex }) => {
-        const isWarga = item.category === 'warga';
-        const isMulti = isWarga && item.names.length > 1;
-        const isEditing = editingId === item.id;
-        const badge = isWarga
-            ? `<span class="px-2.5 py-1 rounded-lg text-[11px] font-semibold badge-warga">Warga</span>`
-            : `<span class="px-2.5 py-1 rounded-lg text-[11px] font-semibold badge-toko">Toko Kontrak</span>`;
-
-        const namesHtml = isMulti
-            ? `<div class="mb-2"><span class="font-mono text-[11px] font-semibold px-2 py-0.5 rounded-md border border-surface1 bg-crust text-teal">1 Rumah • ${item.names.length} KK</span></div>
-               <div class="space-y-1.5">${item.names.map((nm, i) => `
-                   <div class="flex items-center gap-2.5">
-                       <span class="font-mono text-[11px] font-semibold px-1.5 py-0.5 rounded border border-surface1 bg-crust text-teal shrink-0">KK${i + 1}</span>
-                       <span class="text-sm sm:text-base font-semibold leading-snug text-ink break-words">${escapeHtml(nm)}</span>
-                   </div>`).join('')}</div>`
-            : `<h3 class="text-base font-semibold leading-snug text-ink break-words">${escapeHtml(item.names[0])}</h3>`;
-
-        return `
-        <article class="route-card bg-surface0 rounded-2xl border ${isEditing ? 'border-teal ring-2 ring-teal/35' : 'border-surface1 hover:border-surface2'} p-5 sm:p-6 flex flex-col sm:flex-row sm:items-start justify-between gap-4" data-index="${originalIndex}" data-id="${item.id}">
-            <div class="flex items-start gap-3.5 min-w-0 flex-1">
-                <div class="flex items-center gap-2.5 shrink-0">
-                    <button type="button" class="drag-handle w-9 h-9 rounded-xl bg-mantle hover:bg-crust border border-surface1 hover:border-teal text-ink-sub hover:text-teal flex items-center justify-center transition ${isFiltered ? 'opacity-40 cursor-not-allowed' : ''}" onpointerdown="startPointerDrag(event, this)" aria-label="Geser urutan rute">
-                        <span class="font-mono text-base leading-none pointer-events-none">⠿</span>
-                    </button>
-                    <span class="font-mono text-sm font-bold text-crust bg-teal rounded-lg px-2.5 py-1.5 leading-none">${pad2(originalIndex + 1)}</span>
-                </div>
-                <div class="min-w-0 flex-1 pt-0.5">
-                    ${namesHtml}
-                    ${item.note ? `<p class="text-xs text-ink-sub mt-2.5 flex items-center gap-1.5"><span class="text-yellow">•</span> ${escapeHtml(item.note)}</p>` : ''}
-                </div>
-            </div>
-            <div class="flex sm:flex-col items-center sm:items-end justify-between gap-3 shrink-0 pt-2 sm:pt-0 border-t sm:border-t-0 border-surface1/60">
-                ${badge}
-                <div class="flex items-center gap-1.5">
-                    <button type="button" onclick="moveItem(${originalIndex}, -1)" ${isFiltered || originalIndex === 0 ? 'disabled' : ''} class="w-8 h-8 rounded-lg bg-mantle hover:bg-crust border border-surface1 hover:border-teal text-ink-sub hover:text-teal flex items-center justify-center text-xs font-mono transition disabled:opacity-30">↑</button>
-                    <button type="button" onclick="moveItem(${originalIndex}, 1)" ${isFiltered || originalIndex === items.length - 1 ? 'disabled' : ''} class="w-8 h-8 rounded-lg bg-mantle hover:bg-crust border border-surface1 hover:border-teal text-ink-sub hover:text-teal flex items-center justify-center text-xs font-mono transition disabled:opacity-30">↓</button>
-                    <button type="button" onclick="startEditMode('${item.id}')" class="px-2.5 py-1.5 rounded-lg text-xs font-semibold text-ink-sub hover:text-ink hover:bg-mantle transition">Edit</button>
-                    <button type="button" onclick="requestDeleteItem('${item.id}')" class="px-2.5 py-1.5 rounded-lg text-xs font-semibold text-ink-muted hover:text-red hover:bg-red/10 transition">Hapus</button>
-                </div>
-            </div>
-        </article>`;
-    }).join('');
-
-    if (animateCards) {
-        animateStaggerElements(listEl.querySelectorAll('.route-card'), 360, 380);
-    } else if (highlightId) {
-        const target = listEl.querySelector(`.route-card[data-id="${highlightId}"]`);
-        if (target) {
-            runAnim(target, { opacity: [0.4, 1], scale: [0.96, 1], y: [10, 0], duration: 380, ease: 'outBack(1.5)' });
-        }
-    }
-}
-
-function moveItem(index, delta) {
-    const target = index + delta;
-    if (target < 0 || target >= items.length) return;
-    const movedId = items[index].id;
-    [items[index], items[target]] = [items[target], items[index]];
-    persist();
-    renderAll({ animateCards: false, highlightId: movedId });
-    showToast('Urutan rute diperbarui.');
-}
-
-function setPreviewFormat(fmt) {
-    previewFormat = fmt;
-    const activeCls = 'flex-1 sm:flex-none px-4 py-2 rounded-lg text-xs sm:text-sm font-bold transition bg-teal text-crust';
-    const idleCls = 'flex-1 sm:flex-none px-4 py-2 rounded-lg text-xs sm:text-sm font-semibold transition text-ink-sub hover:text-ink';
-    document.getElementById('fmt-simple').className = fmt === 'simple' ? activeCls : idleCls;
-    document.getElementById('fmt-2027').className = fmt === '2027' ? activeCls : idleCls;
-    document.getElementById('print-page-orientation').textContent = fmt === 'simple'
-        ? '@page { size: A4 portrait; margin: 12mm; }'
-        : '@page { size: A4 landscape; margin: 10mm; }';
-    renderPreviewTable();
-}
-
-function renderPreviewTable() {
-    const table = document.getElementById('preview-table');
-    const footer = document.getElementById('preview-footer');
-    const rows = flattenRows(items);
-
-    document.getElementById('preview-subtitle').textContent = previewFormat === 'simple'
-        ? 'Daftar Induk Nama — Disusun berurutan sesuai jalur penarik lapangan'
-        : 'Template Buku Iuran Sosial Tahun 2027 (Kolom Januari – Desember)';
-
-    if (!rows.length) {
-        table.innerHTML = `<tr><td class="py-10 text-center text-ink-sub">Belum ada data untuk ditampilkan.</td></tr>`;
-        footer.innerHTML = '';
-        return;
-    }
-
-    const is2027 = previewFormat === '2027';
-    table.innerHTML = `
-        <thead>
-            <tr class="bg-crust text-ink">
-                <th class="py-2.5 px-2 text-center w-12 border border-surface1 font-mono text-xs">No.</th>
-                <th class="py-2.5 px-3 border border-surface1">Nama Warga / Toko</th>
-                <th class="py-2.5 px-3 w-32 border border-surface1">Kategori</th>
-                ${is2027 ? MONTHS_2027.map(m => `<th class="py-2.5 px-1 text-center w-11 border border-surface1 font-mono text-[11px]">${m}</th>`).join('') : ''}
-                <th class="py-2.5 px-3 border border-surface1">${is2027 ? 'Ket.' : 'Keterangan'}</th>
-            </tr>
-        </thead>
-        <tbody>
-            ${rows.map(r => `
-                <tr class="hover:bg-surface0/50">
-                    <td class="py-2 px-2 text-center border border-surface1 font-mono text-xs text-ink-sub">${pad2(r.no)}</td>
-                    <td class="py-2 px-3 border border-surface1 ${r.isSubKK ? 'pl-6 text-ink-sub' : 'font-semibold text-ink'}">${escapeHtml(r.displayName)}</td>
-                    <td class="py-2 px-3 border border-surface1 text-xs ${r.categoryLabel === 'Warga' ? 'text-teal' : 'text-peach'}">${r.categoryLabel}</td>
-                    ${is2027 ? MONTHS_2027.map(() => `<td class="py-2 px-1 border border-surface1"></td>`).join('') : ''}
-                    <td class="py-2 px-3 border border-surface1 text-xs text-ink-sub">${escapeHtml(r.keterangan)}</td>
-                </tr>`).join('')}
-        </tbody>
-    `;
-
-    const totalWarga = rows.filter(r => r.categoryLabel === 'Warga').length;
-    const totalToko = rows.filter(r => r.categoryLabel === 'Toko Kontrak').length;
-    footer.innerHTML = `
-        <div class="flex flex-wrap items-center gap-5 text-ink">
-            <span>Total KK Warga: <strong class="font-mono text-teal">${pad2(totalWarga)}</strong></span>
-            <span>Total Toko Kontrak: <strong class="font-mono text-peach">${pad2(totalToko)}</strong></span>
-            <span>Total Keseluruhan Pembayar: <strong class="font-mono">${pad2(rows.length)}</strong></span>
+    const namesHtml = isMultiKk
+      ? `
+        <div class="inline-flex items-center px-2.5 py-0.5 rounded-md bg-crust border border-surface1 text-xs font-mono font-semibold text-teal mb-2">
+          1 Rumah &bull; ${item.names.length} KK
         </div>
-        <span class="font-mono text-xs text-ink-muted">RT 11 / RW 04 • BUKU 2027</span>
+        <div class="space-y-1.5">
+          ${item.names
+            .map(
+              (name, i) => `
+            <div class="flex items-center gap-2">
+              <span class="px-2 py-0.5 rounded bg-crust border border-surface1 text-[11px] font-mono font-semibold text-teal">KK${i + 1}</span>
+              <span class="text-base font-semibold text-text leading-snug">${escapeHtml(name)}</span>
+            </div>
+          `
+            )
+            .join('')}
+        </div>
+      `
+      : `<p class="text-base font-semibold text-text leading-snug">${escapeHtml(item.names[0])}</p>`;
+
+    const noteHtml = item.note
+      ? `<p class="text-xs text-subtext0 mt-1.5">${escapeHtml(item.note)}</p>`
+      : '';
+
+    const card = document.createElement('article');
+    card.className =
+      'route-card bg-surface0/70 hover:bg-surface0 border border-surface1 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4 transition-colors';
+    card.dataset.id = item.id;
+
+    card.innerHTML = `
+      <div class="flex items-start gap-3 min-w-0">
+        <button type="button" class="drag-handle shrink-0 w-9 h-9 rounded-xl bg-crust border border-surface1 flex items-center justify-center text-subtext0 hover:text-teal text-lg leading-none" title="Tahan & geser untuk ubah urutan">
+          ⠿
+        </button>
+
+        <span class="shrink-0 px-2.5 py-1.5 rounded-lg font-mono text-sm font-bold ${numberBadgeClass}">
+          ${numStr}
+        </span>
+
+        <div class="min-w-0">
+          ${namesHtml}
+          ${noteHtml}
+        </div>
+      </div>
+
+      <div class="flex items-center justify-between sm:justify-end gap-2 shrink-0 pl-12 sm:pl-0">
+        <span class="px-2.5 py-1 rounded-lg text-xs font-semibold border ${catBadgeClass}">
+          ${formatCategoryLabel(item.category)}
+        </span>
+
+        <div class="flex items-center gap-1">
+          <button type="button" data-move-up="${item.id}" ${!isUnfiltered || globalIndex === 0 ? 'disabled' : ''} class="w-8 h-8 rounded-lg bg-crust border border-surface1 text-text hover:border-teal disabled:opacity-35 disabled:cursor-not-allowed text-xs font-bold" title="Geser ke atas">
+            ↑
+          </button>
+          <button type="button" data-move-down="${item.id}" ${!isUnfiltered || globalIndex === entries.length - 1 ? 'disabled' : ''} class="w-8 h-8 rounded-lg bg-crust border border-surface1 text-text hover:border-teal disabled:opacity-35 disabled:cursor-not-allowed text-xs font-bold" title="Geser ke bawah">
+            ↓
+          </button>
+        </div>
+
+        <button type="button" data-edit="${item.id}" class="px-2.5 py-1.5 rounded-lg text-xs font-semibold text-text hover:bg-crust transition-colors">
+          Edit
+        </button>
+        <button type="button" data-delete="${item.id}" class="px-2.5 py-1.5 rounded-lg text-xs font-semibold text-subtext0 hover:text-red hover:bg-red/10 transition-colors">
+          Hapus
+        </button>
+      </div>
     `;
 
-    animateStaggerElements(table.querySelectorAll('tbody tr'), 260, 280);
+    el.routeList.appendChild(card);
+  });
+
+  if (withAnim) {
+    animateListEntrance('.route-card');
+  }
 }
 
-function openConfirmModal(title, message, onConfirm) {
-    document.getElementById('confirm-title').textContent = title;
-    document.getElementById('confirm-message').textContent = message;
-    confirmAction = onConfirm;
-    const modal = document.getElementById('confirm-modal');
-    const panel = modal.querySelector('.modal-panel');
-    modal.classList.remove('hidden');
-    modal.classList.add('flex');
-    runAnim(modal, { opacity: [0, 1], duration: 180, ease: 'outQuad' });
-    runAnim(panel, { opacity: [0, 1], scale: [0.92, 1], y: [14, 0], duration: 300, ease: 'outBack(1.5)' });
+// --- PREVIEW TABLE (5 ATURAN HEADER + 3 KOLOM SIMPEL) ---
+function renderPreviewTable() {
+  const isMonthly = previewMode === 'monthly';
+
+  el.previewSubtitle.textContent = isMonthly
+    ? 'Template Ceklis Pembukuan Bulanan (Jan–Des 2027) sesuai Urutan Rute'
+    : 'Daftar Induk Nama Warga dan Toko Kontrak sesuai Urutan Rute Penagihan';
+
+  const monthTh = isMonthly
+    ? MONTHS_SHORT.map((m) => `<th class="w-10">${m}</th>`).join('')
+    : '';
+
+  el.previewTableHead.innerHTML = `
+    <tr>
+      <th class="w-14">No.</th>
+      <th>Nama Warga / Toko</th>
+      <th class="w-36">Kategori</th>
+      ${monthTh}
+    </tr>
+  `;
+
+  if (entries.length === 0) {
+    const colSpan = isMonthly ? 15 : 3;
+    el.previewTableBody.innerHTML = `
+      <tr>
+        <td colspan="${colSpan}" class="text-center text-subtext0 py-8">
+          Belum ada data untuk ditampilkan.
+        </td>
+      </tr>
+    `;
+    return;
+  }
+
+  el.previewTableBody.innerHTML = entries
+    .map((item, idx) => {
+      const no = idx + 1;
+      const namesHtml =
+        item.names.length > 1
+          ? item.names
+              .map(
+                (n, i) =>
+                  `<div><span class="font-mono text-xs text-teal mr-1.5">KK${i + 1}</span>${escapeHtml(n)}</div>`
+              )
+              .join('')
+          : escapeHtml(item.names[0]);
+
+      const monthTd = isMonthly
+        ? MONTHS_SHORT.map(() => `<td></td>`).join('')
+        : '';
+
+      return `
+        <tr>
+          <td class="text-center font-mono">${no}</td>
+          <td class="font-medium">${namesHtml}</td>
+          <td class="text-center">${formatCategoryLabel(item.category)}</td>
+          ${monthTd}
+        </tr>
+      `;
+    })
+    .join('');
 }
 
-function closeConfirmModal() {
-    const modal = document.getElementById('confirm-modal');
-    if (modal.classList.contains('hidden')) return;
-    const panel = modal.querySelector('.modal-panel');
-    runAnim(panel, { opacity: [1, 0], scale: [1, 0.94], y: [0, 8], duration: 160, ease: 'inQuad' });
-    runAnim(modal, {
-        opacity: [1, 0], duration: 170, ease: 'inQuad',
-        onComplete: () => {
-            modal.classList.add('hidden');
-            modal.classList.remove('flex');
-            modal.style.opacity = '';
-            panel.style.opacity = '';
-            panel.style.transform = '';
-        }
-    });
-    confirmAction = null;
+function syncAll(withAnim = false) {
+  saveEntries(entries);
+  renderMetrics();
+  renderRouteList(withAnim);
+  renderPreviewTable();
 }
 
-function requestDeleteItem(id) {
-    const item = items.find(i => i.id === id);
-    if (!item) return;
-    const extra = item.names.length > 1 ? ` beserta ${item.names.length - 1} KK serumah lainnya` : '';
-    openConfirmModal('Hapus Titik Rute?', `Hapus "${item.names[0]}"${extra} dari daftar jalur penarik?`, () => {
-        const cardEl = document.querySelector(`.route-card[data-id="${id}"]`);
-        const finalize = () => {
-            if (editingId === id) resetForm();
-            items = items.filter(i => i.id !== id);
-            isSampleMode = false;
-            persist();
-            renderAll({ animateCards: false });
-            showToast('Data berhasil dihapus.');
-        };
-        if (cardEl) {
-            runAnim(cardEl, { opacity: [1, 0], x: [0, 24], scale: [1, 0.96], duration: 210, ease: 'inQuad', onComplete: finalize });
-        } else {
-            finalize();
-        }
-    });
+// --- MODALS ---
+function openConfirm(title, message, onOk) {
+  el.confirmTitle.textContent = title;
+  el.confirmMessage.textContent = message;
+  confirmAction = onOk;
+  el.confirmModal.classList.remove('hidden');
+  animateModalOpen(el.confirmModalCard);
 }
 
-function requestClearAll() {
-    if (!items.length) return;
-    openConfirmModal('Kosongkan Semua Data?', 'Seluruh daftar warga dan toko akan dihapus agar Anda bisa mulai mengisi data asli RT 11 dari awal.', () => {
-        items = [];
-        isSampleMode = false;
-        resetForm();
-        persist();
-        renderAll({ animateCards: false });
-        showToast('Daftar berhasil dikosongkan.');
-    });
-}
-
-function loadSampleData() {
-    items = JSON.parse(JSON.stringify(SAMPLE_DATA));
-    isSampleMode = true;
-    bannerDismissed = false;
-    resetForm();
-    persist();
-    renderAll({ animateCards: true });
-    showToast('5 data contoh berhasil dimuat.');
-}
-
-function requestLoadSample() {
-    if (!items.length) return loadSampleData();
-    openConfirmModal('Muat Data Contoh?', 'Daftar saat ini akan diganti dengan 5 data contoh untuk keperluan simulasi.', loadSampleData);
+function closeConfirm() {
+  el.confirmModal.classList.add('hidden');
+  confirmAction = null;
 }
 
 function openImportModal() {
-    document.getElementById('import-textarea').value = '';
-    const modal = document.getElementById('import-modal');
-    const panel = modal.querySelector('.modal-panel');
-    modal.classList.remove('hidden');
-    modal.classList.add('flex');
-    runAnim(modal, { opacity: [0, 1], duration: 180, ease: 'outQuad' });
-    runAnim(panel, { opacity: [0, 1], scale: [0.92, 1], y: [16, 0], duration: 300, ease: 'outBack(1.4)' });
-    document.getElementById('import-textarea').focus();
+  el.importTextarea.value = '';
+  el.importModal.classList.remove('hidden');
+  animateModalOpen(el.importModalCard);
+  el.importTextarea.focus();
 }
 
 function closeImportModal() {
-    const modal = document.getElementById('import-modal');
-    if (modal.classList.contains('hidden')) return;
-    const panel = modal.querySelector('.modal-panel');
-    runAnim(panel, { opacity: [1, 0], scale: [1, 0.94], y: [0, 10], duration: 160, ease: 'inQuad' });
-    runAnim(modal, {
-        opacity: [1, 0], duration: 170, ease: 'inQuad',
-        onComplete: () => {
-            modal.classList.add('hidden');
-            modal.classList.remove('flex');
-            modal.style.opacity = '';
-            panel.style.opacity = '';
-            panel.style.transform = '';
-        }
-    });
+  el.importModal.classList.add('hidden');
 }
 
-function processImportText(replaceAll) {
-    const parsed = parseImportText(document.getElementById('import-textarea').value);
-    if (!parsed.length) return showToast('Tidak ada baris data valid yang ditemukan.', 'error');
-    items = replaceAll ? parsed : items.concat(parsed);
-    isSampleMode = false;
-    persist();
-    closeImportModal();
-    renderAll({ animateCards: true });
-    showToast(`${parsed.length} titik rute berhasil diimpor.`);
-}
-
-function handleExportExcel() {
-    const rows = flattenRows(items);
-    if (!rows.length) return showToast('Belum ada data untuk diekspor.', 'error');
-    const filename = exportRowsToExcel(rows, previewFormat);
-    showToast(`Berhasil mengunduh ${filename}`);
-}
-
-function handlePrintDocument() {
-    if (!items.length) return showToast('Belum ada data untuk dicetak.', 'error');
-    window.print();
-}
-
-async function handleCopyWA() {
-    const rows = flattenRows(items);
-    if (!rows.length) return showToast('Belum ada data untuk disalin.', 'error');
-    try {
-        await navigator.clipboard.writeText(buildWhatsAppText(rows));
-        showToast('Daftar teks WhatsApp berhasil disalin.');
-    } catch {
-        showToast('Gagal menyalin teks.', 'error');
-    }
-}
-
-function handleExportJSON() {
-    downloadBackupJSON(items);
-    showToast('File cadangan JSON berhasil diunduh.');
-}
-
-async function handleImportJSON(event) {
-    const file = event.target.files[0];
-    if (!file) return;
-    try {
-        items = await readBackupJSON(file);
-        isSampleMode = false;
-        resetForm();
-        persist();
-        renderAll({ animateCards: true });
-        showToast(`Berhasil memulihkan ${items.length} titik rute.`);
-    } catch {
-        showToast('File cadangan JSON tidak valid.', 'error');
-    }
-    event.target.value = '';
-}
-
-function showToast(message, type = 'success') {
-    const container = document.getElementById('toast-container');
-    const toast = document.createElement('div');
-    const style = type === 'error' ? 'bg-red text-crust' : (type === 'info' ? 'bg-yellow text-crust' : 'bg-teal text-crust');
-    const icon = type === 'error' ? '!' : (type === 'info' ? 'i' : '✓');
-    toast.className = `${style} text-xs sm:text-sm font-bold px-4 py-3 rounded-xl shadow-xl flex items-center gap-2.5`;
-    toast.innerHTML = `<span class="font-mono">${icon}</span><span>${escapeHtml(message)}</span>`;
-    container.appendChild(toast);
-
-    runAnim(toast, { opacity: [0, 1], y: [16, 0], scale: [0.92, 1], duration: 320, ease: 'outBack(1.6)' });
-
-    setTimeout(() => {
-        runAnim(toast, {
-            opacity: [1, 0], x: [0, 20], duration: 220, ease: 'inQuad',
-            onComplete: () => toast.remove()
-        });
-    }, 2600);
-}
-
-Object.assign(window, {
-    switchTab, toggleBackupMenu, closeBackupMenu, dismissSampleBanner,
-    setFormCategory, addKKRow, removeKKRow, handleFormSubmit, startEditMode, cancelEditMode,
-    setFilter, resetFilters, renderRouteList, moveItem,
-    startPointerDrag: (e, el) => dragController.start(e, el),
-    setPreviewFormat, openImportModal, closeImportModal, processImportText,
-    closeConfirmModal, requestDeleteItem, requestClearAll, loadSampleData, requestLoadSample,
-    handleExportExcel, handlePrintDocument, handleCopyWA, handleExportJSON, handleImportJSON
+// --- EVENTS ---
+el.tabManage.addEventListener('click', () => {
+  el.panelManage.classList.remove('hidden');
+  el.panelPreview.classList.add('hidden');
+  el.tabManage.className = 'tab-btn px-4 py-2 rounded-lg text-sm font-semibold transition-colors bg-teal text-crust';
+  el.tabPreview.className = 'tab-btn px-4 py-2 rounded-lg text-sm font-semibold transition-colors text-subtext0 hover:text-text';
 });
+
+el.tabPreview.addEventListener('click', () => {
+  el.panelManage.classList.add('hidden');
+  el.panelPreview.classList.remove('hidden');
+  el.tabPreview.className = 'tab-btn px-4 py-2 rounded-lg text-sm font-semibold transition-colors bg-teal text-crust';
+  el.tabManage.className = 'tab-btn px-4 py-2 rounded-lg text-sm font-semibold transition-colors text-subtext0 hover:text-text';
+  renderPreviewTable();
+});
+
+el.catWarga.addEventListener('click', () => setFormCategory('warga'));
+el.catToko.addEventListener('click', () => setFormCategory('toko'));
+
+el.btnAddKk.addEventListener('click', () => {
+  const values = getCurrentKkValues();
+  values.push('');
+  renderKkInputs(values);
+  const inputs = el.kkListContainer.querySelectorAll('[data-kk-input]');
+  inputs[inputs.length - 1]?.focus();
+});
+
+el.kkListContainer.addEventListener('click', (e) => {
+  if (!(e.target instanceof Element)) return;
+  const btn = e.target.closest('[data-remove-kk]');
+  if (!btn) return;
+  const idx = Number(btn.dataset.removeKk);
+  const values = getCurrentKkValues();
+  values.splice(idx, 1);
+  renderKkInputs(values);
+});
+
+el.btnCancelEdit.addEventListener('click', resetForm);
+
+el.entryForm.addEventListener('submit', (e) => {
+  e.preventDefault();
+  const names = getCurrentKkValues()
+    .map((v) => v.trim())
+    .filter(Boolean);
+
+  if (names.length === 0) {
+    showToast('Nama wajib diisi minimal satu.', 'yellow');
+    return;
+  }
+
+  const note = el.inputNote.value.trim();
+
+  if (editingId) {
+    const idx = entries.findIndex((item) => item.id === editingId);
+    if (idx !== -1) {
+      entries[idx] = {
+        ...entries[idx],
+        category: selectedCategory,
+        names: selectedCategory === 'toko' ? [names[0]] : names,
+        note,
+      };
+    }
+    showToast('Perubahan data berhasil disimpan.');
+  } else {
+    entries.push({
+      id: createId(),
+      category: selectedCategory,
+      names: selectedCategory === 'toko' ? [names[0]] : names,
+      note,
+    });
+    showToast('Titik rute baru berhasil ditambahkan.');
+  }
+
+  resetForm();
+  syncAll(true);
+});
+
+el.searchInput.addEventListener('input', (e) => {
+  searchQuery = e.target.value;
+  renderRouteList(false);
+});
+
+el.filterPills.forEach((pill) => {
+  pill.addEventListener('click', () => {
+    activeFilter = pill.dataset.filter;
+    el.filterPills.forEach((p) => {
+      const active = p.dataset.filter === activeFilter;
+      p.className = `filter-pill px-3.5 py-1.5 rounded-full text-xs font-semibold transition-colors ${
+        active
+          ? 'bg-teal text-crust'
+          : 'bg-surface0 text-subtext0 hover:text-text'
+      }`;
+    });
+    renderRouteList(true);
+  });
+});
+
+el.routeList.addEventListener('click', (e) => {
+  if (!(e.target instanceof Element)) return;
+
+  const upBtn = e.target.closest('[data-move-up]');
+  if (upBtn) {
+    const idx = entries.findIndex((item) => item.id === upBtn.dataset.moveUp);
+    if (idx > 0) {
+      [entries[idx - 1], entries[idx]] = [entries[idx], entries[idx - 1]];
+      syncAll(false);
+    }
+    return;
+  }
+
+  const downBtn = e.target.closest('[data-move-down]');
+  if (downBtn) {
+    const idx = entries.findIndex((item) => item.id === downBtn.dataset.moveDown);
+    if (idx !== -1 && idx < entries.length - 1) {
+      [entries[idx], entries[idx + 1]] = [entries[idx + 1], entries[idx]];
+      syncAll(false);
+    }
+    return;
+  }
+
+  const editBtn = e.target.closest('[data-edit]');
+  if (editBtn) {
+    startEdit(editBtn.dataset.edit);
+    return;
+  }
+
+  const deleteBtn = e.target.closest('[data-delete]');
+  if (deleteBtn) {
+    const target = entries.find((item) => item.id === deleteBtn.dataset.delete);
+    if (!target) return;
+    openConfirm(
+      'Hapus Titik Rute?',
+      `Data "${target.names.join(' / ')}" akan dihapus dari daftar pembukuan.`,
+      () => {
+        entries = entries.filter((item) => item.id !== target.id);
+        if (editingId === target.id) resetForm();
+        syncAll(false);
+        showToast('Data berhasil dihapus.', 'red');
+      }
+    );
+  }
+});
+
+// Preview Mode & Exports
+el.modeSimple.addEventListener('click', () => {
+  previewMode = 'simple';
+  el.modeSimple.className = 'px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-teal text-crust transition-colors';
+  el.modeMonthly.className = 'px-3.5 py-1.5 rounded-lg text-xs font-semibold text-subtext0 hover:text-text transition-colors';
+  renderPreviewTable();
+});
+
+el.modeMonthly.addEventListener('click', () => {
+  previewMode = 'monthly';
+  el.modeMonthly.className = 'px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-teal text-crust transition-colors';
+  el.modeSimple.className = 'px-3.5 py-1.5 rounded-lg text-xs font-semibold text-subtext0 hover:text-text transition-colors';
+  renderPreviewTable();
+});
+
+el.btnPrint.addEventListener('click', () => window.print());
+
+el.btnExportExcel.addEventListener('click', () => {
+  exportToExcel(entries, previewMode);
+  showToast('File Excel (.xls) berhasil diunduh.');
+});
+
+el.btnCopyWa.addEventListener('click', async () => {
+  try {
+    await navigator.clipboard.writeText(buildWhatsAppText(entries));
+    showToast('Daftar teks WhatsApp berhasil disalin.');
+  } catch {
+    showToast('Gagal menyalin otomatis. Coba izinkan clipboard browser.', 'yellow');
+  }
+});
+
+// Import Modal
+el.btnOpenImport.addEventListener('click', openImportModal);
+el.btnCloseImport.addEventListener('click', closeImportModal);
+el.btnCancelImport.addEventListener('click', closeImportModal);
+
+el.btnConfirmImport.addEventListener('click', () => {
+  const parsed = parseTextImport(el.importTextarea.value);
+  if (parsed.length === 0) {
+    showToast('Masukkan minimal satu baris nama.', 'yellow');
+    return;
+  }
+  entries = [...entries, ...parsed];
+  closeImportModal();
+  syncAll(true);
+  showToast(`${parsed.length} titik rute berhasil diimpor.`);
+});
+
+// Backup Dropdown & Clear All
+el.btnBackupMenu.addEventListener('click', (e) => {
+  e.stopPropagation();
+  el.backupDropdown.classList.toggle('hidden');
+});
+
+document.addEventListener('click', () => {
+  el.backupDropdown.classList.add('hidden');
+});
+
+el.btnExportJson.addEventListener('click', () => {
+  exportBackupJson(entries);
+  showToast('Cadangan JSON berhasil diunduh.');
+});
+
+el.inputRestoreJson.addEventListener('change', async (e) => {
+  const file = e.target.files?.[0];
+  if (!file) return;
+  try {
+    const text = await file.text();
+    const restored = parseBackupJson(text);
+    entries = restored;
+    resetForm();
+    syncAll(true);
+    showToast(`${restored.length} data berhasil dipulihkan.`);
+  } catch {
+    showToast('File JSON tidak valid atau rusak.', 'red');
+  } finally {
+    e.target.value = '';
+  }
+});
+
+el.btnClearAll.addEventListener('click', () => {
+  if (entries.length === 0) return;
+  openConfirm(
+    'Kosongkan Semua Data?',
+    'Seluruh daftar warga dan toko kontrak akan dihapus dari browser ini.',
+    () => {
+      entries = [];
+      resetForm();
+      syncAll(false);
+      showToast('Semua data berhasil dikosongkan.', 'red');
+    }
+  );
+});
+
+el.btnCancelConfirm.addEventListener('click', closeConfirm);
+el.btnOkConfirm.addEventListener('click', () => {
+  const fn = confirmAction;
+  closeConfirm();
+  fn?.();
+});
+
+// Init Drag & Drop
+initDragAndDrop({
+  container: el.routeList,
+  canDrag: () => activeFilter === 'all' && !searchQuery.trim(),
+  onBlocked: () =>
+    showToast('Matikan filter / pencarian dulu untuk menggeser urutan rute.', 'yellow'),
+  onReorder: (fromIndex, toIndex) => {
+    const [moved] = entries.splice(fromIndex, 1);
+    entries.splice(toIndex, 0, moved);
+    syncAll(false);
+    showToast('Urutan rute berhasil diperbarui.');
+  },
+});
+
+// Boot
+resetForm();
+syncAll(true);
+initMotion();
