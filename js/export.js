@@ -12,8 +12,24 @@ export function formatCategoryLabel(category) {
   return category === 'toko' ? 'Toko Kontrak' : 'Warga';
 }
 
+export function flattenEntriesForOutput(entries) {
+  const rows = [];
+  entries.forEach((item) => {
+    item.names.forEach((name) => {
+      rows.push({
+        no: rows.length + 1,
+        name,
+        category: item.category,
+      });
+    });
+  });
+  return rows;
+}
+
 export function exportToExcel(entries, mode = 'simple') {
   const isMonthly = mode === 'monthly';
+  const flatRows = flattenEntriesForOutput(entries);
+
   const monthHeaders = isMonthly
     ? MONTHS_SHORT.map(
         (m) =>
@@ -21,14 +37,9 @@ export function exportToExcel(entries, mode = 'simple') {
       ).join('')
     : '';
 
-  const rowsHtml = entries
-    .map((item, idx) => {
-      const no = idx + 1;
-      const namesCell =
-        item.names.length > 1
-          ? item.names.map((n, i) => `KK${i + 1}: ${escapeHtml(n)}`).join('<br/>')
-          : escapeHtml(item.names[0]);
-      const catLabel = formatCategoryLabel(item.category);
+  const rowsHtml = flatRows
+    .map((row) => {
+      const catLabel = formatCategoryLabel(row.category);
       const monthCells = isMonthly
         ? MONTHS_SHORT.map(
             () => `<td style="border:1px solid #374151;width:36px;"></td>`
@@ -37,8 +48,8 @@ export function exportToExcel(entries, mode = 'simple') {
 
       return `
         <tr>
-          <td style="border:1px solid #374151;text-align:center;padding:5px;">${no}</td>
-          <td style="border:1px solid #374151;padding:5px;">${namesCell}</td>
+          <td style="border:1px solid #374151;text-align:center;padding:5px;">${row.no}</td>
+          <td style="border:1px solid #374151;padding:5px;">${escapeHtml(row.name)}</td>
           <td style="border:1px solid #374151;text-align:center;padding:5px;">${catLabel}</td>
           ${monthCells}
         </tr>
@@ -87,31 +98,24 @@ export function exportToExcel(entries, mode = 'simple') {
 }
 
 export function buildWhatsAppText(entries) {
+  const flatRows = flattenEntriesForOutput(entries);
   const lines = [
     '*DAFTAR IURAN SOSIAL RT 11 / RW 04 — 2027*',
     '_(Urutan sesuai rute penagihan)_',
     '',
   ];
 
-  entries.forEach((item, idx) => {
-    const no = String(idx + 1).padStart(2, '0');
-    const tag = item.category === 'toko' ? ' [Toko Kontrak]' : '';
-    if (item.names.length > 1) {
-      lines.push(`${no}. *1 Rumah (${item.names.length} KK)*${tag}`);
-      item.names.forEach((n, i) => lines.push(`    • KK${i + 1}: ${n}`));
-    } else {
-      lines.push(`${no}. ${item.names[0]}${tag}`);
-    }
+  flatRows.forEach((row) => {
+    const no = String(row.no).padStart(2, '0');
+    const tag = row.category === 'toko' ? ' [Toko Kontrak]' : '';
+    lines.push(`${no}. ${row.name}${tag}`);
   });
 
-  const totalKk = entries.reduce(
-    (sum, e) => sum + (e.category === 'warga' ? e.names.length : 0),
-    0
-  );
-  const totalToko = entries.filter((e) => e.category === 'toko').length;
+  const totalWarga = flatRows.filter((r) => r.category === 'warga').length;
+  const totalToko = flatRows.filter((r) => r.category === 'toko').length;
 
   lines.push('');
-  lines.push(`Total Titik Rute: ${entries.length} (${totalKk} KK Warga, ${totalToko} Toko Kontrak)`);
+  lines.push(`Total Nama Wajib Iuran: ${flatRows.length} (${totalWarga} Warga, ${totalToko} Toko Kontrak)`);
   return lines.join('\n');
 }
 
