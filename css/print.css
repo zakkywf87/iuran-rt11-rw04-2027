@@ -1,43 +1,76 @@
-/* Aturan Cetak / PDF Hitam-Putih Hemat Tinta */
-body {
-    background: #FFFFFF !important;
+@page {
+  size: A4 portrait;
+  margin: 14mm;
+}
+
+@media print {
+  * {
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  body {
+    background: #ffffff !important;
     background-image: none !important;
-    color: #000000 !important;
-    margin: 0 !important;
-    padding: 0 !important;
-}
-.no-print {
+    color: #111827 !important;
+    font-size: 11pt !important;
+  }
+
+  .no-print {
     display: none !important;
-}
-#print-area {
+  }
+
+  #panelPreview {
     display: block !important;
-    background: #FFFFFF !important;
-    color: #000000 !important;
+  }
+
+  .print-sheet {
+    background: #ffffff !important;
     border: none !important;
-    box-shadow: none !important;
     padding: 0 !important;
-    margin: 0 !important;
-    width: 100% !important;
-}
-#print-area * {
-    color: #000000 !important;
-    background: transparent !important;
-    border-color: #27272A !important;
-}
-table {
+    box-shadow: none !important;
+  }
+
+  .print-header {
+    border-bottom: 1.5px solid #111827 !important;
+    margin-bottom: 12px !important;
+    padding-bottom: 8px !important;
+  }
+
+  .print-header h2 {
+    color: #111827 !important;
+    font-size: 14pt !important;
+  }
+
+  .print-header p {
+    color: #4b5563 !important;
+    font-size: 9.5pt !important;
+  }
+
+  .preview-table {
     width: 100% !important;
     border-collapse: collapse !important;
-    font-size: 10.5px !important;
-}
-th, td {
-    border: 1px solid #27272A !important;
-    padding: 5px 6px !important;
-}
-th {
-    background-color: #F4F4F5 !important;
-    -webkit-print-color-adjust: exact;
-    print-color-adjust: exact;
-}
-tr {
+    font-size: 10pt !important;
+  }
+
+  /* Aturan 5 Header: Tebal, Rata Tengah, Latar Lembut */
+  .preview-table thead th {
+    background-color: #EBF1F6 !important;
+    color: #111827 !important;
+    font-weight: 700 !important;
+    text-align: center !important;
+    border: 1px solid #374151 !important;
+    padding: 6px 8px !important;
+  }
+
+  .preview-table tbody td {
+    background-color: #ffffff !important;
+    color: #111827 !important;
+    border: 1px solid #374151 !important;
+    padding: 5px 8px !important;
+  }
+
+  .preview-table tbody tr {
     page-break-inside: avoid;
+  }
 }
