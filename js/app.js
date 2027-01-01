@@ -338,13 +338,14 @@ function renderRouteList(withAnim = false) {
   }
 }
 
-// --- PREVIEW TABLE (5 ATURAN HEADER + 3 KOLOM SIMPEL) ---
+// --- PREVIEW TABLE (1 NAMA = 1 BARIS & 1 NOMOR URUT) ---
 function renderPreviewTable() {
   const isMonthly = previewMode === 'monthly';
+  const flatRows = flattenEntriesForOutput(entries);
 
   el.previewSubtitle.textContent = isMonthly
-    ? 'Template Ceklis Pembukuan Bulanan (Jan–Des 2027) sesuai Urutan Rute'
-    : 'Daftar Induk Nama Warga dan Toko Kontrak sesuai Urutan Rute Penagihan';
+    ? `Template Ceklis Pembukuan Bulanan (Jan–Des 2027) • Total ${flatRows.length} Nama Wajib Iuran`
+    : `Daftar Induk Nama Warga dan Toko Kontrak • Total ${flatRows.length} Nama Wajib Iuran`;
 
   const monthTh = isMonthly
     ? MONTHS_SHORT.map((m) => `<th class="w-10">${m}</th>`).join('')
@@ -359,7 +360,7 @@ function renderPreviewTable() {
     </tr>
   `;
 
-  if (entries.length === 0) {
+  if (flatRows.length === 0) {
     const colSpan = isMonthly ? 15 : 3;
     el.previewTableBody.innerHTML = `
       <tr>
@@ -371,28 +372,17 @@ function renderPreviewTable() {
     return;
   }
 
-  el.previewTableBody.innerHTML = entries
-    .map((item, idx) => {
-      const no = idx + 1;
-      const namesHtml =
-        item.names.length > 1
-          ? item.names
-              .map(
-                (n, i) =>
-                  `<div><span class="font-mono text-xs text-teal mr-1.5">KK${i + 1}</span>${escapeHtml(n)}</div>`
-              )
-              .join('')
-          : escapeHtml(item.names[0]);
-
+  el.previewTableBody.innerHTML = flatRows
+    .map((row) => {
       const monthTd = isMonthly
         ? MONTHS_SHORT.map(() => `<td></td>`).join('')
         : '';
 
       return `
         <tr>
-          <td class="text-center font-mono">${no}</td>
-          <td class="font-medium">${namesHtml}</td>
-          <td class="text-center">${formatCategoryLabel(item.category)}</td>
+          <td class="text-center font-mono">${row.no}</td>
+          <td class="font-medium">${escapeHtml(row.name)}</td>
+          <td class="text-center">${formatCategoryLabel(row.category)}</td>
           ${monthTd}
         </tr>
       `;
