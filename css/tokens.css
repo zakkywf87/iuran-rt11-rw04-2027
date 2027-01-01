@@ -1,16 +1,14 @@
-/* Design Tokens — Palet Catppuccin Frappé */
 :root {
-    --ctp-base: #303446;
-    --ctp-mantle: #292C3C;
-    --ctp-crust: #232634;
-    --ctp-surface0: #414559;
-    --ctp-surface1: #51576D;
-    --ctp-surface2: #626880;
-    --ctp-text: #C6D0F5;
-    --ctp-subtext0: #A5ADCE;
-    --ctp-overlay1: #838BA7;
-    --ctp-teal: #81C8BE;
-    --ctp-peach: #EF9F76;
-    --ctp-red: #E78284;
-    --ctp-yellow: #E5C890;
+  --ctp-canvas: #303446;
+  --ctp-mantle: #292C3C;
+  --ctp-crust: #232634;
+  --ctp-surface0: #414559;
+  --ctp-surface1: #51576D;
+  --ctp-overlay1: #838BA7;
+  --ctp-subtext0: #A5ADCE;
+  --ctp-text: #C6D0F5;
+  --ctp-teal: #81C8BE;
+  --ctp-peach: #EF9F76;
+  --ctp-red: #E78284;
+  --ctp-yellow: #E5C890;
 }
