@@ -1,140 +1,127 @@
-export function createDragController({ getListEl, isBlocked, onBlocked, onReorder, onCancel }) {
-    let dragState = null;
+export function initDragAndDrop({ container, canDrag, onBlocked, onReorder }) {
+  let dragging = null;
 
-    function start(e, handleEl) {
-        if (e.pointerType === 'mouse' && e.button !== 0) return;
-        if (dragState) cleanup(true);
+  function cleanup(commit) {
+    if (!dragging) return;
 
-        if (isBlocked()) {
-            onBlocked();
-            return;
-        }
+    const { card, ghost, placeholder, fromIndex } = dragging;
 
-        const cardEl = handleEl.closest('.route-card');
-        const listEl = getListEl();
-        if (!cardEl || !listEl) return;
-
-        e.preventDefault();
-        cardEl.style.transform = '';
-
-        const rect = cardEl.getBoundingClientRect();
-        const startIndex = parseInt(cardEl.dataset.index, 10);
-
-        const ghostEl = cardEl.cloneNode(true);
-        ghostEl.classList.add('drag-ghost');
-        ghostEl.style.left = Math.round(rect.left) + 'px';
-        ghostEl.style.top = Math.round(rect.top) + 'px';
-        ghostEl.style.width = Math.round(rect.width) + 'px';
-        ghostEl.style.height = Math.round(rect.height) + 'px';
-        document.body.appendChild(ghostEl);
-
-        const placeholderEl = document.createElement('div');
-        placeholderEl.className = 'drag-placeholder-slot';
-        placeholderEl.style.height = Math.round(rect.height) + 'px';
-        listEl.insertBefore(placeholderEl, cardEl);
-
-        cardEl.style.display = 'none';
-        document.body.style.userSelect = 'none';
-
-        dragState = {
-            pointerId: e.pointerId,
-            cardEl,
-            listEl,
-            ghostEl,
-            placeholderEl,
-            startIndex,
-            offsetY: e.clientY - rect.top,
-            fixedLeft: Math.round(rect.left)
-        };
-
-        window.addEventListener('pointermove', onPointerMove, { passive: false });
-        window.addEventListener('pointerup', onPointerUp);
-        window.addEventListener('pointercancel', onPointerCancel);
-        window.addEventListener('blur', onBlur);
-        window.addEventListener('keydown', onKeyDown);
+    let toIndex = fromIndex;
+    if (commit && placeholder.parentNode === container) {
+      const children = Array.from(container.children).filter((el) => el !== card);
+      toIndex = children.indexOf(placeholder);
     }
 
-    function onPointerMove(e) {
-        if (!dragState || e.pointerId !== dragState.pointerId) return;
-        e.preventDefault();
+    ghost.remove();
+    placeholder.remove();
+    card.style.display = '';
+    card.style.transform = '';
+    document.body.classList.remove('is-dragging');
 
-        dragState.ghostEl.style.top = Math.round(e.clientY - dragState.offsetY) + 'px';
-        dragState.ghostEl.style.left = dragState.fixedLeft + 'px';
+    window.removeEventListener('pointermove', onPointerMove);
+    window.removeEventListener('pointerup', onPointerUp);
+    window.removeEventListener('pointercancel', onPointerCancel);
+    window.removeEventListener('blur', onPointerCancel);
+    window.removeEventListener('keydown', onKeyDown);
 
-        const siblings = Array.from(dragState.listEl.children).filter(
-            el => el.classList.contains('route-card') && el !== dragState.cardEl && el.style.display !== 'none'
-        );
+    dragging = null;
 
-        let inserted = false;
-        for (const otherCard of siblings) {
-            const rect = otherCard.getBoundingClientRect();
-            if (e.clientY < rect.top + rect.height / 2) {
-                if (dragState.placeholderEl.nextElementSibling !== otherCard) {
-                    dragState.listEl.insertBefore(dragState.placeholderEl, otherCard);
-                }
-                inserted = true;
-                break;
-            }
-        }
-        if (!inserted) {
-            dragState.listEl.appendChild(dragState.placeholderEl);
-        }
+    if (commit && toIndex !== -1 && toIndex !== fromIndex) {
+      onReorder(fromIndex, toIndex);
+    }
+  }
+
+  function onPointerMove(e) {
+    if (!dragging) return;
+    const { ghost, placeholder, offsetX, offsetY, card } = dragging;
+
+    ghost.style.left = `${Math.round(e.clientX - offsetX)}px`;
+    ghost.style.top = `${Math.round(e.clientY - offsetY)}px`;
+
+    const siblings = Array.from(container.querySelectorAll('.route-card')).filter(
+      (el) => el !== card
+    );
+
+    let inserted = false;
+    for (const sibling of siblings) {
+      const rect = sibling.getBoundingClientRect();
+      const midY = rect.top + rect.height / 2;
+      if (e.clientY < midY) {
+        container.insertBefore(placeholder, sibling);
+        inserted = true;
+        break;
+      }
+    }
+    if (!inserted) {
+      container.appendChild(placeholder);
+    }
+  }
+
+  function onPointerUp() {
+    cleanup(true);
+  }
+
+  function onPointerCancel() {
+    cleanup(false);
+  }
+
+  function onKeyDown(e) {
+    if (e.key === 'Escape') {
+      cleanup(false);
+    }
+  }
+
+  container.addEventListener('pointerdown', (e) => {
+    if (!(e.target instanceof Element)) return;
+    const handle = e.target.closest('.drag-handle');
+    if (!handle) return;
+
+    if (!canDrag()) {
+      onBlocked?.();
+      return;
     }
 
-    function onPointerUp(e) {
-        if (!dragState || e.pointerId !== dragState.pointerId) return;
-        cleanup(false);
-    }
+    const card = handle.closest('.route-card');
+    if (!card) return;
 
-    function onPointerCancel(e) {
-        if (!dragState || e.pointerId !== dragState.pointerId) return;
-        cleanup(true);
-    }
+    e.preventDefault();
 
-    function onBlur() {
-        if (dragState) cleanup(true);
-    }
+    // Reset sisa animasi hover sebelum mengambil ukuran
+    card.style.transform = '';
+    const rect = card.getBoundingClientRect();
+    const cards = Array.from(container.querySelectorAll('.route-card'));
+    const fromIndex = cards.indexOf(card);
 
-    function onKeyDown(e) {
-        if (dragState && e.key === 'Escape') {
-            e.preventDefault();
-            cleanup(true);
-            onCancel();
-        }
-    }
+    const placeholder = document.createElement('div');
+    placeholder.className = 'drag-placeholder';
+    placeholder.style.height = `${Math.round(rect.height)}px`;
 
-    function cleanup(cancelled) {
-        if (!dragState) return;
-        const { cardEl, listEl, ghostEl, placeholderEl, startIndex } = dragState;
+    const ghost = card.cloneNode(true);
+    ghost.classList.remove('route-card');
+    ghost.classList.add('drag-ghost');
+    ghost.style.width = `${Math.round(rect.width)}px`;
+    ghost.style.height = `${Math.round(rect.height)}px`;
+    ghost.style.left = `${Math.round(rect.left)}px`;
+    ghost.style.top = `${Math.round(rect.top)}px`;
 
-        window.removeEventListener('pointermove', onPointerMove);
-        window.removeEventListener('pointerup', onPointerUp);
-        window.removeEventListener('pointercancel', onPointerCancel);
-        window.removeEventListener('blur', onBlur);
-        window.removeEventListener('keydown', onKeyDown);
-        document.body.style.userSelect = '';
+    card.parentNode.insertBefore(placeholder, card);
+    card.style.display = 'none';
+    document.body.appendChild(ghost);
+    document.body.classList.add('is-dragging');
 
-        let newIndex = startIndex;
-        if (!cancelled && placeholderEl.parentNode === listEl) {
-            const ordered = Array.from(listEl.children).filter(
-                el => el === placeholderEl || (el.classList.contains('route-card') && el !== cardEl)
-            );
-            newIndex = ordered.indexOf(placeholderEl);
-        }
-
-        if (ghostEl?.parentNode) ghostEl.parentNode.removeChild(ghostEl);
-        if (placeholderEl?.parentNode) placeholderEl.parentNode.removeChild(placeholderEl);
-        if (cardEl) cardEl.style.display = '';
-
-        dragState = null;
-
-        if (!cancelled && newIndex !== -1 && newIndex !== startIndex) {
-            onReorder(startIndex, newIndex);
-        }
-    }
-
-    return {
-        start,
-        isDragging: () => Boolean(dragState)
+    dragging = {
+      card,
+      ghost,
+      placeholder,
+      fromIndex,
+      offsetX: e.clientX - rect.left,
+      offsetY: e.clientY - rect.top,
     };
+
+    window.addEventListener('pointermove', onPointerMove);
+    window.addEventListener('pointerup', onPointerUp);
+    window.addEventListener('pointercancel', onPointerCancel);
+    window.addEventListener('blur', onPointerCancel);
+    window.addEventListener('keydown', onKeyDown);
+  });
 }
